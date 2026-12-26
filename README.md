@@ -1,38 +1,105 @@
-# OX Stomp para Mac
+# OX Stomp for Mac
 
-App nativa para controlar un UA OX Stomp por USB-C. No es un producto de Universal Audio.
+A native Mac app that controls a Universal Audio OX Stomp pedal over USB-C.
 
-    ./build.sh                       # crea "dist/OX Stomp.app" (basta con las Command Line Tools)
-    swift run oxcheck                # comprobaciones sin pedal
-    swift run oxcheck --live         # prueba con el pedal: cambia y restaura
-    OX_SELFTEST=1 OX_SNAPSHOT=/tmp "dist/OX Stomp.app/Contents/MacOS/OxStomp"
+> **This is an unofficial project.** It is not made, endorsed or supported by Universal Audio, and it has no
+> affiliation with them. "Universal Audio", "UA" and "OX Stomp" are trademarks of their owner and are used here only to
+> say which pedal the app works with. Please don't contact Universal Audio about problems with this app.
 
-- `Sources/OxKit`: protocolo (COBS + CRC7, Protobuf, rutas JSON) y puerto serie.
-- `Sources/OxStomp`: interfaz SwiftUI. No usa `@State`: esa macro solo viene con Xcode.
-- Gráficos: perillas y curvas se dibujan por código. Las cajas y los micros son modelos 3D propios (`art/scene.metal`),
-  renderizados a `art/images`; no hay material de UA. Para rehacerlos (unos minutos de GPU):
-  `swiftc -O "$PWD/art/render.swift" -o /tmp/render && /tmp/render art/images 350`
-  La curva del EQ es una aproximación calculada con los valores mostrados, no una medición.
-- `OX_DEMO=research/nodes.json` abre la app con datos grabados, sin tocar el pedal. El volcado no está en el repo porque lleva
-  el identificador del pedal; se genera con `cd research && python3 crawl.py .`
-- `research`: cliente Python y volcados con los que se descifró el protocolo.
+The protocol isn't documented, so it was worked out by observing one pedal. It may stop working after a firmware
+update. The app changes settings and presets on your pedal: **use it at your own risk.**
 
-`WritePolicy` (OxClient.swift) limita lo que se puede escribir. Firmware, registro, reinicio, carpetas e
-importación de presets están bloqueados. Los presets de fábrica no se pueden reemplazar, renombrar ni borrar.
+## What it does
 
-Presets (órdenes POST en 4718, `/presets/devices/ox-stomp/…`):
-- `save_as` `{session_uid, name, path}` (`path` = `user_root`; si el nombre existe, el pedal añade `_1`).
-- `save` `{session_uid, preset_uid}`, `rename` `{uid, name}`, `delete` `{uid}`.
-- El bypass silencia las salidas y ese silencio se graba con el preset: por eso la app quita el bypass un
-  instante al guardar.
-- Perilla RIG: `/panel/emperor_state/rig_uid_1`…`6` (id del preset). Si es la posición en uso, el pedal lo carga al
-  momento. Rigs A a D: `rig_A_index`…`rig_D_index` (posición 0 a 5), se aplica en la siguiente pisada. El pedal no
-  valida estos valores; lo hace `WritePolicy.allowsValue`.
-- El pedal avisa de los cambios a todos los clientes menos al que escribe. Un cliente que se va sin despedirse
-  (gateway 5) sigue suscrito.
-- `backup/` (solo local): ajustes de los tres presets de usuario que había antes de añadir el guardado.
+- Cabinet, microphones, room, speaker, EQ, compressor, delay and reverb, following the pedal's own knobs as they move.
+- Loads presets, and saves, renames and deletes your own. Factory presets can't be changed.
+- Assigns presets to the six positions of the RIG knob and to rigs A to D.
+- Sets the footswitch mode.
 
-Si el pedal responde `device.database_error` (fallo pasajero), la app reintenta. Los rechazos quedan en
-`~/Library/Logs/OX Stomp.log`, con la orden y el error.
+It doesn't update firmware, register the pedal, or manage preset folders.
 
-El puerto se abre en exclusiva: cierra UA Connect si va a usar el pedal, y viceversa.
+## Requirements
+
+- macOS 14 or later. So far it has only been run on an Apple silicon Mac with macOS 27.
+- Apple's Command Line Tools (`xcode-select --install`). Xcode isn't needed.
+- An OX Stomp and a USB-C cable that carries data.
+
+There are no downloads: the app is built from source.
+
+## Build and run
+
+```bash
+./build.sh
+open "dist/OX Stomp.app"
+```
+
+Only one app can use the pedal at a time, so quit UA Connect first if it's connected to it.
+
+## Good to know
+
+- **Saving in bypass:** bypass works by muting the outputs, and the mutes are saved with the preset. The app switches the
+  pedal on for a moment while saving, so that the preset doesn't load silent.
+- **RIG knob:** assigning a preset to the position in use loads it at once. Rigs A to D change on the next press.
+- **EQ curve:** it's calculated from the values shown. It isn't a measurement.
+- **Errors:** the pedal sometimes answers `device.database_error`. The app tries again where that is safe. Every warning
+  is written to `~/Library/Logs/OX Stomp.log`.
+
+## Artwork
+
+The knobs and graphs are drawn in code. The cabinets, amplifiers and microphones are original 3D models
+(`art/scene.metal`), inspired by real equipment and without logos. No Universal Audio artwork is used. To render them
+again (it takes a few minutes of GPU time):
+
+```bash
+swiftc -O "$PWD/art/render.swift" -o /tmp/render && /tmp/render art/images 350
+```
+
+## For developers
+
+- `Sources/OxKit`: the protocol (COBS with CRC-7, Protobuf, JSON paths) and the serial port.
+- `Sources/OxStomp`: the SwiftUI interface. It doesn't use `@State`, because that macro only comes with Xcode.
+- `research`: the Python client used to work out the protocol.
+
+### Checks
+
+```bash
+swift run oxcheck          # no pedal needed
+swift run oxcheck --live   # changes a few settings on the pedal and restores them
+OX_SELFTEST=1 "dist/OX Stomp.app/Contents/MacOS/OxStomp"
+```
+
+The self-test goes further: it creates and deletes a preset of its own and changes the rig assignments, then restores
+them. It shows three red warnings on purpose, to check that forbidden actions are refused. Any unsaved sound is lost
+if the test is interrupted.
+
+`OX_DEMO=research/nodes.json` opens the app with recorded data instead of a pedal. The recording isn't included, because
+it contains the pedal's identifier. To make one: `cd research && python3 crawl.py .`
+
+### Safety limits
+
+`WritePolicy` in `OxClient.swift` lists everything the app may write. Firmware, registration, reboot, preset folders and
+preset import are out of reach.
+
+### Protocol notes
+
+Presets are managed with POST commands on service 4718, under `/presets/devices/ox-stomp/`:
+
+| Command | Body | Notes |
+| --- | --- | --- |
+| `load` | `session_uid`, `preset_uid` | Un-mutes the output, even in bypass |
+| `save_as` | `session_uid`, `name`, `path` | `path` is `user_root`. If the name is taken, the pedal adds `_1` |
+| `save` | `session_uid`, `preset_uid` | Replaces the preset |
+| `rename` | `uid`, `name` | |
+| `delete` | `uid` | |
+
+Assignments are properties of `/panel/emperor_state` on service 4715:
+
+| Property | Value |
+| --- | --- |
+| `rig_uid_1` to `rig_uid_6` | Preset id for each RIG knob position |
+| `rig_A_index` to `rig_D_index` | Knob position, from 0 to 5 |
+| `right_footswitch_mode` | 0 to 5: A \| B, Delay \| Reverb, A/B \| C/D, A/B \| Delay, A/B \| Reverb, A/B \| Effects |
+
+- The pedal doesn't check rig assignments, so `WritePolicy.allowsValue` does.
+- It announces changes to every client except the one that made them.
+- A client that leaves without disconnecting (gateway command 5) stays subscribed.
