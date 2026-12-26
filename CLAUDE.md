@@ -10,6 +10,7 @@ Unofficial native Mac app that controls a Universal Audio OX Stomp pedal over US
 swift build --disable-index-store          # debug build of everything
 ./build.sh                                 # release build, signed bundle in "dist/OX Stomp.app"
 swift run oxcheck                          # offline checks, no pedal
+swift run oxcheck --meters                 # prints the compressor's meter for a minute; only reads unless --on
 swift run oxcheck --live                   # nudges a control on the pedal and restores it
 ```
 
@@ -27,7 +28,7 @@ OX_ART=$PWD/art/images OX_SELFTEST=1 "$B"                                       
 OX_ART=$PWD/art/images OX_DEMO=research/nodes.json OX_SNAPSHOT=/tmp/shots "$B"       # no pedal; the folder must exist
 ```
 
-Demo mode takes about 45 s; `OX_PART=pictures` and `OX_PART=clicks` run its two halves, which can go at the same time. The README's screenshots (`docs/`) are its `tab<n>.png` files converted to JPEG.
+Demo mode takes over a minute; `OX_PART=pictures`, `clicks` and `units` (EQ graph, rack, large window) run its three parts, which can go at the same time. The README's screenshots (`docs/`) are its `tab<n>.png` files converted to JPEG.
 
 Others: `OX_DEMO_USER` (demo with a user preset active), `OX_KEEP` (self-test leaves its preset behind), `OX_DEBUG` (protocol trace), `OX_ICON=<file.png>` (writes the icon and quits; used by `build.sh`).
 
@@ -46,7 +47,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 `OxKit` (transport and safety) ← `OxStomp` (SwiftUI app) and `oxcheck` (command line checks).
 
-**OxKit.** `SerialPort` → `Cobs` (COBS + CRC-7 frames) → `Message` (minimal Protobuf) → `OxClient`. The pedal exposes a JSON tree of paths on numbered services: 4715 panel, 4718 engine, 4792 system. A path is registered to get a numeric id, then used with get/set/post/subscribe. `OxClient` state is confined to its serial queue; replies are matched by message id.
+**OxKit.** `SerialPort` → `Cobs` (COBS + CRC-7 frames) → `Message` (minimal Protobuf) → `OxClient`. The pedal exposes a JSON tree of paths on numbered services: 4715 panel, 4718 engine, 4740 internal mixer, 4792 system. A path is registered to get a numeric id, then used with get/set/post/subscribe. `OxClient` state is confined to its serial queue; replies are matched by message id.
 
 `WritePolicy` in `OxClient.swift` is the allow-list for everything written to the pedal. Any new write needs an entry there **and** an expectation in `selfCheck()`. The pedal accepts invalid rig assignments without complaint, so values are validated here too. Preset writes go through dedicated methods that refuse factory presets. Firmware, registration, reboot, preset folders and import must stay unreachable.
 
@@ -59,13 +60,18 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 - App → pedal: `set` coalesces values in `outbox`, keeping only the latest per control. `editing` stops incoming values from fighting a knob being dragged.
 - `write(…)` wraps preset and rig operations: it waits for pending knob writes, then reloads. `attempt` turns errors into the red `notice` and re-reads the pedal.
 - Bypass works by muting outputs, and the mutes are saved with a preset. `withOutputOpen` therefore leaves bypass briefly while saving; saving any other way produces a preset that loads silent. Loading also un-mutes the output in bypass, which `load` corrects.
+- The compressor has no power control. Its meter switch does that job, as on a real 1176: OFF is off, the other positions are on (`setCompressor`).
 - `edited` is tracked by the app, because the pedal's own dirty flag is also set by bypass. `settledAt` suppresses changes caused by loading or saving.
 - Stored preset names carry metadata: `000000_<title>_cab<n>_mic<a>_mic<b>`. Use `Preset.clean` and `Preset.stored`.
 
 ## Constraints
 
 - Builds with the Command Line Tools only. Don't use `@State`: that macro ships only with Xcode. Use `ObservableObject` with `@Published`/`@StateObject`.
-- Knob dragging uses a native `NSView` (`DragSurface` in `Knob.swift`), because SwiftUI's `DragGesture` was unreliable here.
+- `Desk.swift` is the mixer console (Mic 1, Mic 2, Room, Master) and stays under every page. Pages share the space above it, about 380 points at the smallest window, so they must fit there instead of scrolling.
+- The desk and the rack units (`Rack.swift`: compressor, delay, reverb) are laid out at one design size and multiplied by a scale `k`, so they keep their proportions at any window size. Multiply every length and font size in them by `k`. `demoChecks` finds the desk's controls from the same design positions, but the rack's by fixed points: update both when a layout moves.
+- `EQBand` in `EQGraph.swift` holds the frequency, gain and Q ranges, deduced from recorded values. The graph works from the controls' positions and not from the pedal's text, so that it follows the mouse at once. The low and high cuts' ranges are unknown, which is why they have no point on the graph.
+- The compressor's VU needle is decoration, by the owner's choice: only its light follows the compressor. The pedal's meters (service 4718 and its internal mixer, 4740, read-only here) all read 0 with a signal going through, and the needle doesn't move in the official app either. `oxcheck --meters --on` repeats the test.
+- Knob and fader dragging uses a native `NSView` (`DragSurface` in `Knob.swift`), because SwiftUI's `DragGesture` was unreliable here.
 - The window has a hidden title bar that still takes clicks along the top, so interactive controls must sit below it.
 - Ids in the preset list must be unique across banks, since the same preset appears in several.
 
@@ -80,6 +86,8 @@ swiftc -O "$PWD/art/render.swift" -o /tmp/render     # absolute path: it finds s
 ```
 
 `art/import-gear.sh <folder>` copies the owner's own set of pictures into `art/images/gear`, which is git-ignored. When present, `CabinetScene` and `MicPortrait` use it; otherwise they fall back to the renders above. All its layers share one camera and are stacked without any placement data.
+
+`art/images/desk` has the console's fader and buttons, designed by the owner and part of the repository. Each button picture holds both states, off above and on below. The metal and wood in `Materials.swift` are computed.
 
 `Gear.swift` maps the pedal's cabinet and mic ids to the real equipment names shown in the app. It is display only: what is sent to the pedal is still the option's position.
 

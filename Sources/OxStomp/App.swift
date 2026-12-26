@@ -71,7 +71,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 }
 
 extension Delegate {
-    /// With OX_DEMO: pictures of several cabinets, and a real mouse drag on the Output knob.
+    /// With OX_DEMO: pictures of several cabinets, and real mouse clicks and drags on the selectors and the desk.
     private func demoChecks(_ model: OxModel, _ folder: String) async {
         guard let window = NSApp.windows.first(where: \.isVisible), let v = window.contentView else { return }
         let part = ProcessInfo.processInfo.environment["OX_PART"] // "pictures" or "clicks" runs half of this, so both can run at once
@@ -92,15 +92,26 @@ extension Delegate {
             model.setCab(i); model.setMic(0, i % 7); model.setMic(1, (i + 3) % 7)
             for (key, on) in [("AUX 1/effect_0/axis", i % 2 == 0), ("AUX 2/effect_0/axis", i % 3 == 0), ("AUX 2/out/mute", i % 5 == 4)] where model.controls[key]?.isOn != on { model.set([key], on ? 1 : 0) }
             try? await Task.sleep(for: .milliseconds(200))
-            let area = NSRect(x: 236, y: v.isFlipped ? 140 : v.bounds.height - 540, width: 690, height: 400)
+            let area = NSRect(x: 236, y: v.isFlipped ? 105 : v.bounds.height - 535, width: 770, height: 430)
             guard let rep = v.bitmapImageRepForCachingDisplay(in: area) else { continue }
             v.cacheDisplay(in: area, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/cab\(i).png"))
         }
+        if part != "clicks" { // the footswitch modes don't all need the same room
+            let mode = model.footswitchMode
+            model.tab = .pedal
+            for i in FootswitchMode.pedalOrder.indices {
+                model.setFootswitchMode(i); try? await Task.sleep(for: .milliseconds(200))
+                guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/mode\(i).png"))
+            }
+            model.setFootswitchMode(mode); model.tab = .cab
+        }
         if part == "pictures" { return }
         // Mouse events go through the app's own queue, like real ones.
-        func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ n: Int) async {
-            if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: v.bounds.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: n, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
+        func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ n: Int, clicks: Int = 1) async {
+            if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: v.bounds.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: n, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
             try? await Task.sleep(for: .milliseconds(30))
         }
         func picture(_ name: String) {
@@ -119,9 +130,25 @@ extension Delegate {
             await send(.leftMouseDown, x, y, n); await send(.leftMouseUp, x, y, n)
             try? await Task.sleep(for: .milliseconds(350))
         }
+        // A place on the desk, from its left end and its bottom, in the desk's own design size.
+        func desk(_ x: CGFloat, _ up: CGFloat) -> CGPoint {
+            let left = model.showsPresets ? PresetList.width : 0, size = v.bounds.size, tall = Desk.height(in: CGSize(width: size.width - left, height: size.height - 108)), k = tall / Desk.full.height
+            return CGPoint(x: left + (size.width - left - Desk.full.width * k) / 2 + x * k, y: size.height - up * k)
+        }
+        func strip(_ i: Int, _ x: CGFloat, _ up: CGFloat) -> CGPoint { desk(Desk.side + Desk.strip * CGFloat(i) + x, up) }
+        let rows = (0..<3).map { (strip($0, 10, 307), strip($0, 228, 307)) }
+        let right = v.bounds.width
+        func level(_ out: String) -> Double { model.controls[out + "gain"]?.normalized ?? -1 }
+        func drag(_ x: CGFloat, _ y: CGFloat) async {
+            await send(.leftMouseDown, x, y, 2)
+            for k in 1...10 { await send(.leftMouseDragged, x, y + CGFloat(4 * k), 2) }
+            await send(.leftMouseUp, x, y + 40, 2)
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        if part != "units" {
         // Left and right ends of each selector in the 1120 point wide window; the last row is the cabinet's in larger ones.
         let start = window.frame
-        for (name, y, left, right, grow) in [("cabinet", 196.0, 490.0, 880.0, 0.0), ("mic 1", 600, 270, 510, 0), ("mic 2", 600, 558, 798, 0), ("room", 600, 846, 1086, 0), ("cabinet, wider", 196, 610, 1000, 120), ("cabinet, larger", 196, 790, 1180, 300)] as [(String, CGFloat, CGFloat, CGFloat, CGFloat)] {
+        for (name, y, left, right, grow) in [("cabinet", 150.0, 581.0, 970.0, 0.0), ("mic 1", rows[0].0.y, rows[0].0.x, rows[0].1.x, 0), ("mic 2", rows[1].0.y, rows[1].0.x, rows[1].1.x, 0), ("room", rows[2].0.y, rows[2].0.x, rows[2].1.x, 0), ("cabinet, wider", 150, 701, 1090, 120), ("cabinet, larger", 150, 881, 1270, 300)] as [(String, CGFloat, CGFloat, CGFloat, CGFloat)] {
             if grow > 0 { window.setFrame(NSRect(x: start.minX, y: start.minY, width: start.width + grow, height: start.height + (grow > 200 ? 100 : 0)), display: true); try? await Task.sleep(for: .milliseconds(300)); picture("selector\(Int(grow))") }
             func value() -> Int { name.hasPrefix("cabinet") ? model.cab : name == "room" ? model.controls["AUX 3/effect_0/room_mic"]?.index ?? -1 : model.mics[name == "mic 1" ? 0 : 1] }
             let a = value(); await click(right - 12, y, 20); let b = value(); await click(left + 12, y, 21); let c = value()
@@ -143,22 +170,116 @@ extension Delegate {
         try? await Task.sleep(for: .milliseconds(300))
         let narrow = window.frame.width
         picture("hidden-narrow")
-        await send(.leftMouseDown, 34, 62, 4); await send(.leftMouseUp, 34, 62, 4)
+        await send(.leftMouseDown, 34, 48, 4); await send(.leftMouseUp, 34, 48, 4)
         try? await Task.sleep(for: .milliseconds(500))
         picture("shown-again")
         print("presets shown \(shown0) -> hidden \(hidden) -> shown \(model.showsPresets); window width \(frame0.width), narrowest hidden \(narrow), after showing \(window.frame.width)")
         window.setFrame(frame0, display: true); try? await Task.sleep(for: .milliseconds(300))
-        let right = v.bounds.width, was = model.bypassed
-        await send(.leftMouseDown, right - 56, 64, 1); await send(.leftMouseUp, right - 56, 64, 1)
-        try? await Task.sleep(for: .milliseconds(150))
+        // The desk is the same on every tab, so each one tries a different fader and mute.
+        let strips: [(name: String, out: String)] = [("mic 1", "AUX 1/out/"), ("mic 2", "AUX 2/out/"), ("room", "AUX 3/out/"), ("master", "MASTER/out/")]
+        for (i, tab) in OxModel.Tab.allCases.enumerated() {
+            let n = i % strips.count, s = strips[n], cap = strip(n, n == 3 ? 54 : 104, 170), mute = strip(n, 155, 66)
+            func muted() -> Bool? { model.controls[s.out + "mute"]?.isOn }
+            model.tab = tab; try? await Task.sleep(for: .milliseconds(250))
+            let l0 = level(s.out), m0 = muted()
+            await drag(cap.x, cap.y)
+            if n < 3 { await click(mute.x, mute.y, 5) }
+            if i < 4 { picture("desk\(i)") }
+            print("desk on \(tab.rawValue): \(s.name) fader dragged 40 points down \(l0) -> \(level(s.out))\(s.name == "room" ? ", other side \(level("AUX 4/out/") == level(s.out))" : "")" + (n < 3 ? "; mute \(m0 ?? false) -> \(muted() ?? false)" : ""))
+        }
+        // The other two switches of each strip.
+        for (n, x, name, key) in [(0, 155.0, "off axis", "AUX 1/effect_0/axis"), (0, 197, "low cut", "AUX 1/effect_0/hp"), (1, 155, "off axis", "AUX 2/effect_0/axis"), (1, 197, "low cut", "AUX 2/effect_0/hp"), (2, 155, "damp", "AUX 3/effect_0/room_damp"), (2, 197, "low cut", "AUX 3/effect_0/room_hp")] as [(Int, CGFloat, String, String)] {
+            let p = strip(n, x, 112), other = key.replacingOccurrences(of: "AUX 3", with: "AUX 4")
+            let a = model.controls[key]?.isOn; await click(p.x, p.y, 5); let b = model.controls[key]?.isOn, same = model.controls[other]?.isOn == b; await click(p.x, p.y, 5)
+            print("desk switch \(strips[n].name) \(name): \(a != nil && b == !a! && same && model.controls[key]?.isOn == a ? "right" : "WRONG")")
+        }
+        // Pan reads L, C or R, and catches at the centre on its way.
+        func pan() -> Control? { model.controls["AUX 1/out/pan"] }
+        let p0 = pan()?.side ?? "?", knob = strip(0, 181, 248)
+        await send(.leftMouseDown, knob.x, knob.y, 9)
+        for k in 1...9 { await send(.leftMouseDragged, knob.x, knob.y - CGFloat(5 * k), 9) }
+        let p1 = pan()?.side ?? "?", exact = pan()?.normalized == 0.5
+        for k in 10...13 { await send(.leftMouseDragged, knob.x, knob.y - CGFloat(5 * k), 9) }
+        await send(.leftMouseUp, knob.x, knob.y - 65, 9)
+        let tidy = [("-5.96e-08", 0.49999997), ("0.00800005", 0.504), ("-0.472", 0.264), ("1", 1.0), ("-0.0 dB", 0.5), ("-16.71", 0.65), ("4.00 k", 0.3)].compactMap { (t, n) -> String? in guard var c = pan() else { return nil }; c.text = t; c.normalized = n; return "\(t) = \(c.shown) or \(c.side)" }
+        print("pan knob: \(p0) -> \(p1) (exact centre \(exact)) -> \(pan()?.side ?? "?"); texts: \(tidy)")
+        // The cap only switches the effect; the arrow beside it only opens its page.
+        let power = "master_enable", keys: [(name: String, at: CGPoint, on: () -> Bool?, tab: OxModel.Tab, target: OxModel.EQTarget?)] = [
+            ("mic 1 EQ", strip(0, 197, 66), { model.controls["AUX 1/effect_1/" + power]?.isOn }, .eq, .mic1), ("mic 2 EQ", strip(1, 197, 66), { model.controls["AUX 2/effect_1/" + power]?.isOn }, .eq, .mic2),
+            ("room EQ", strip(2, 197, 66), { let a = model.controls["AUX 3/effect_1/" + power]?.isOn; return a == model.controls["AUX 4/effect_1/" + power]?.isOn ? a : nil }, .eq, .room),
+            ("master EQ", strip(3, 91, 112), { model.controls["MASTER/effect_0/" + power]?.isOn }, .eq, .master), ("compressor", strip(3, 143, 112), { model.compressorOn }, .comp, nil),
+            ("delay", strip(3, 91, 66), { model.controls["MASTER/effect_2/power"]?.isOn }, .delay, nil), ("reverb", strip(3, 143, 66), { model.controls["MASTER/effect_3/power"]?.isOn }, .reverb, nil)]
+        for k in keys {
+            model.tab = .cab; model.eqTarget = k.name == "master EQ" ? .room : .master
+            let a = k.on(); await click(k.at.x, k.at.y, 6)
+            let b = k.on(), stayed = model.tab == .cab
+            await click(k.at.x + 25, k.at.y, 7)
+            let c = k.on(), opened = model.tab == k.tab && (k.target == nil || model.eqTarget == k.target)
+            await click(k.at.x, k.at.y, 8)
+            print("key \(k.name): \(a.map(String.init) ?? "?") -> \(b.map(String.init) ?? "?") -> \(k.on().map(String.init) ?? "?"); \(a != nil && b == !a! && c == b && k.on() == a && stayed && opened ? "right" : "WRONG (stayed \(stayed), opened \(opened))")")
+        }
+        let was = model.bypassed
+        let pedal = strip(3, 122, 286); await click(pedal.x, pedal.y, 1)
+        picture("bypassed")
         print("click on the footswitch: \(was) -> \(model.bypassed); key window \(window.isKeyWindow), active \(NSApp.isActive)")
-        func level() -> Double { model.controls["MASTER/out/gain"]?.normalized ?? -1 }
-        let before = level()
-        await send(.leftMouseDown, right - 140, 64, 2)
-        for i in 1...10 { await send(.leftMouseDragged, right - 140, 64 + CGFloat(4 * i), 2) }
-        await send(.leftMouseUp, right - 140, 104, 2)
-        try? await Task.sleep(for: .milliseconds(150))
-        print("knob dragged 40 points down: \(before) -> \(level())")
+        await click(right - 57, 48, 7)
+        print("click on Save As: \(model.prompt == nil ? "nothing" : "asks")")
+        model.prompt = nil
+        try? await Task.sleep(for: .milliseconds(700)) // the app can't quit while the sheet is closing
+        }
+        if part == "clicks" { return }
+        let window0 = window.frame
+        await graphChecks(model, v, { await send($0, $1, $2, $3, clicks: $4) }, picture)
+        // The rack's units: a knob, a choice and the switch of each, at their places in the 1120 x 840 window.
+        for (tab, knob, key, spot, choice, power, on) in [
+            (.comp, (361, 316), "MASTER/effect_1/input", (822, 356), "MASTER/effect_1/ratio", (1017, 377), OxModel.compressorSwitch),
+            (.delay, (355, 301), "MASTER/effect_2/delay_a", (875, 308), "MASTER/effect_2/mode", (1028, 195), "MASTER/effect_2/power"),
+            (.reverb, (849, 253), "MASTER/effect_3/mix", (1028, 260), "MASTER/effect_3/plate_a_b_c", (467, 383), "MASTER/effect_3/power")] as [(OxModel.Tab, (CGFloat, CGFloat), String, (CGFloat, CGFloat), String, (CGFloat, CGFloat), String)] {
+            model.tab = tab; try? await Task.sleep(for: .milliseconds(250))
+            let a = model.controls[key]?.normalized ?? -1; await drag(knob.0, knob.1); let b = model.controls[key]?.normalized ?? -1
+            let c = model.controls[choice]?.index ?? -1; await click(spot.0, spot.1, 10); let d = model.controls[choice]?.index ?? -1
+            let e = model.controls[on]?.normalized ?? -1; await click(power.0, power.1, 11); let f = model.controls[on]?.normalized ?? -1
+            picture("rack-\(tab.rawValue)")
+            print("key rack \(tab.rawValue): knob \(a) -> \(b), choice \(c) -> \(d), power \(e) -> \(f); \(b < a && c != d && e != f ? "right" : "WRONG")")
+        }
+        // In a very large window the strips keep their proportions and stay centred, and the faders still follow the mouse.
+        model.tab = .cab; model.togglePresets()
+        window.setFrame(NSRect(x: 0, y: 0, width: 1904, height: 1152), display: true); try? await Task.sleep(for: .milliseconds(400))
+        let size = v.bounds.size, l0 = level("AUX 1/out/"), cap = strip(0, 104, 170)
+        await drag(cap.x, cap.y)
+        picture("big")
+        for tab in [OxModel.Tab.eq, .comp, .delay, .reverb] { model.tab = tab; try? await Task.sleep(for: .milliseconds(250)); picture("big-\(tab.rawValue)") }
+        print("desk in a \(Int(size.width)) x \(Int(size.height)) window: mic 1 fader dragged 40 points down \(l0) -> \(level("AUX 1/out/"))")
+        model.togglePresets(); window.setFrame(window0, display: true)
+    }
+
+    /// Drags every point of the EQ graph: the frequency and gain must follow the mouse.
+    private func graphChecks(_ model: OxModel, _ v: NSView, _ send: (NSEvent.EventType, CGFloat, CGFloat, Int, Int) async -> Void, _ picture: (String) -> Void) async {
+        func find(_ v: NSView) -> NSView? { v.bounds.width > 600 && String(describing: type(of: v)) == "Surface" ? v : v.subviews.lazy.compactMap(find).first }
+        for target in [OxModel.EQTarget.mic1, .room] {
+            model.tab = .eq; model.eqTarget = target; try? await Task.sleep(for: .milliseconds(350))
+            guard let graph = find(v) else { print("key graph: WRONG, not found"); return }
+            let s = graph.bounds.size, all = target.prefixes
+            func value(_ k: String, _ side: Int = 0) -> Double { model.controls[all[side] + k]?.normalized ?? -1 }
+            func place(_ b: EQBand) -> CGPoint {
+                let p = graph.convert(CGPoint(x: EQGraph.x(b.freq(value(b.rawValue + "_freq")), s), y: EQGraph.y(EQBand.gain(value(b.rawValue + "_gain")), s)), to: nil)
+                return CGPoint(x: p.x, y: v.bounds.height - p.y)
+            }
+            for b in target == .mic1 ? EQBand.allCases : [.mf] {
+                let id = b.rawValue, p = place(b), f0 = b.freq(value(id + "_freq")), g0 = EQBand.gain(value(id + "_gain")), q0 = value(id + "_q")
+                await send(.leftMouseDown, p.x, p.y, 30, 1)
+                for k in 1...6 { await send(.leftMouseDragged, p.x + CGFloat(5 * k), p.y - CGFloat(4 * k), 30, 1) }
+                if let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 40, wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:)) { graph.scrollWheel(with: e) }
+                let f = b.freq(value(id + "_freq")), g = EQBand.gain(value(id + "_gain")), q = value(id + "_q")
+                if b == .mf { try? await Task.sleep(for: .milliseconds(150)); picture("graph-\(target.rawValue)") }
+                await send(.leftMouseUp, p.x + 30, p.y - 24, 30, 1)
+                let wantF = f0 * pow(10, 90 / Double(s.width)), wantG = g0 + 24 / Double(s.height / 2 - 6) * 21, linked = all.indices.allSatisfy { value(id + "_freq", $0) == value(id + "_freq") && value(id + "_gain", $0) == value(id + "_gain") }
+                let after = place(b), on = model.controls[all[0] + id + "_enable"]?.isOn == true
+                await send(.leftMouseDown, after.x, after.y, 31, 2); await send(.leftMouseUp, after.x, after.y, 31, 2); try? await Task.sleep(for: .milliseconds(100))
+                let off = model.controls[all[0] + id + "_enable"]?.isOn == false
+                print("key graph \(target.rawValue) \(b.title): \(Int(f0)) -> \(Int(f)) Hz (wanted \(Int(wantF))), \(String(format: "%.1f -> %.1f dB (wanted %.1f), Q %.3f -> %.3f", g0, g, wantG, q0, q)); \(abs(f / wantF - 1) < 0.01 && abs(g - wantG) < 0.1 && q > q0 && linked && on && off ? "right" : "WRONG (linked \(linked), on \(on), off \(off))")")
+            }
+        }
     }
 }
 

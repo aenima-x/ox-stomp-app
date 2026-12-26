@@ -19,6 +19,14 @@ enum Art {
         cache[key] = image
         return image
     }
+    /// The console's fader and buttons, designed by the owner.
+    static func desk(_ name: String) -> NSImage? {
+        let key = "desk/" + name
+        if let hit = cache[key] { return hit }
+        guard let url = folder?.appendingPathComponent(key + ".png"), let image = NSImage(contentsOf: url) else { return nil }
+        cache[key] = image
+        return image
+    }
     /// Per cabinet, for each mic: x and y of its speaker in the picture, and one inch as a share of the picture's height.
     static let layout: [String: [[Double]]] = {
         guard let url = folder?.appendingPathComponent("layout.json"), let data = try? Data(contentsOf: url) else { return [:] }
@@ -108,6 +116,7 @@ struct MicPortrait: View {
     let id: String
     var gear: String? = nil // name of the owner's picture, when it differs
     var pair = false, muted = false
+    var width: CGFloat = 66, height: CGFloat = 142
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 9).fill(RadialGradient(colors: [Color(red: 0.36, green: 0.31, blue: 0.27), Color(red: 0.10, green: 0.088, blue: 0.08)], center: UnitPoint(x: 0.5, y: 0.35), startRadius: 4, endRadius: 100))
@@ -117,11 +126,11 @@ struct MicPortrait: View {
                 if pair { picture(image).scaleEffect(0.82).offset(x: -13, y: -8).brightness(-0.12); picture(image).scaleEffect(0.82).offset(x: 11, y: 8) } else { picture(image) }
             }
         }
-        .frame(width: 66, height: 142)
+        .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.09)))
-        .saturation(muted ? 0 : 1).opacity(muted ? 0.45 : 1).accessibilityHidden(true)
+        .saturation(muted ? 0 : 1).overlay { if muted { RoundedRectangle(cornerRadius: 9).fill(.black.opacity(0.55)) } }.accessibilityHidden(true)
     }
-    private func picture(_ i: NSImage) -> some View { Image(nsImage: i).resizable().interpolation(.high).scaledToFill().frame(width: 66, height: 134).shadow(color: .black.opacity(0.5), radius: 4, x: 2, y: 4) }
+    private func picture(_ i: NSImage) -> some View { Image(nsImage: i).resizable().interpolation(.high).scaledToFill().frame(width: width, height: height - 8).shadow(color: .black.opacity(0.5), radius: 4, x: 2, y: 4) }
 }
 
 /// What the selected cabinet really is, over its picture.

@@ -48,9 +48,9 @@ struct FootswitchPage: View {
 
     var body: some View {
         let order = FootswitchMode.pedalOrder, mode = order.indices.contains(model.footswitchMode) ? order[model.footswitchMode] : nil
-        VStack(spacing: 16) {
+        HStack(spacing: 14) {
             Panel("RIG Knob") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                VStack(spacing: 0) {
                     ForEach(model.rigKnob.indices, id: \.self) { i in
                         slot("\(i + 1)", model.rigKnob[i].title, lit: i == model.rigPosition, label: "RIG knob position \(i + 1)") {
                             // The first bank is the knob itself.
@@ -61,24 +61,24 @@ struct FootswitchPage: View {
                                     }
                                 }
                             }
-                        }
+                        }.frame(maxHeight: .infinity)
                     }
                 }
-            }.disabled(model.saving)
+            }.frame(width: 272).disabled(model.saving)
             Panel("Footswitch Mode") {
-                VStack(spacing: 20) {
+                VStack(spacing: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(FootswitchMode.allCases, id: \.self) { m in
                             Button { if let i = order.firstIndex(of: m) { model.setFootswitchMode(i) } } label: {
-                                Text(m.rawValue).font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(m == mode ? Theme.amber : Theme.dim)
-                                    .padding(.vertical, 11).frame(maxWidth: .infinity).background(Key(pressed: m == mode)).contentShape(Rectangle())
+                                Text(m.rawValue).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(m == mode ? Theme.amber : Theme.dim)
+                                    .padding(.vertical, 8).frame(maxWidth: .infinity).background(Key(pressed: m == mode)).contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityAddTraits(m == mode ? .isSelected : [])
                         }
                     }
                     if let mode {
-                        HStack(alignment: .top, spacing: 0) { side("Left", mode.left); Rectangle().fill(.white.opacity(0.07)).frame(width: 1, height: 84); side("Right", mode.right) }
+                        HStack(alignment: .top, spacing: 0) { side("Left", mode.left); Rectangle().fill(.white.opacity(0.07)).frame(width: 1, height: 66); side("Right", mode.right) }.frame(maxHeight: .infinity)
                         if mode.rigs > 0 {
-                            HStack(spacing: 10) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 6) {
                                 ForEach(0..<mode.rigs, id: \.self) { i in
                                     let letter = ["A", "B", "C", "D"][i]
                                     slot(letter, name(i), lit: true, label: "Rig \(letter)") {
@@ -89,9 +89,9 @@ struct FootswitchPage: View {
                                 }
                             }.disabled(model.saving)
                         }
-                        Text(mode.detail).font(.system(size: 13)).foregroundStyle(Theme.cream.opacity(0.85)).multilineTextAlignment(.center).lineSpacing(3).frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true)
-                        Text(mode == .aOrB ? "Choosing another mode loads the rig on that footswitch and turns the pedal on." : "In this mode the footswitches can't bypass the pedal; the switch at the top of this window still can.")
-                            .font(.system(size: 11.5)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
+                        Text(mode.detail).font(.system(size: 12)).foregroundStyle(Theme.cream.opacity(0.85)).multilineTextAlignment(.center).lineSpacing(2).frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true)
+                        Text(mode == .aOrB ? "Choosing another mode loads the rig on that footswitch and turns the pedal on." : "In this mode, bypass the pedal with the switch on the Master channel.")
+                            .font(.system(size: 11)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
                     } else {
                         Text("The pedal is using a mode this app doesn't know (\(model.footswitchMode)).").foregroundStyle(Theme.dim)
                     }
@@ -107,7 +107,7 @@ struct FootswitchPage: View {
                 Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.cream).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.dim)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, 9).padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 8).fill(Theme.well).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.07)))).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel(label).accessibilityValue(title)
@@ -120,8 +120,8 @@ struct FootswitchPage: View {
 
     private func side(_ title: String, _ lines: [FootswitchMode.Line]) -> some View {
         HStack(spacing: 22) {
-            HexSwitch().frame(width: 84, height: 84)
-            VStack(alignment: .leading, spacing: 8) {
+            HexSwitch().frame(width: 70, height: 70)
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title.uppercased()).font(Theme.label(10)).tracking(1.4).foregroundStyle(Theme.dim)
                 ForEach(lines.indices, id: \.self) { i in
                     HStack(spacing: 9) {

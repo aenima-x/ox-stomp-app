@@ -10,6 +10,20 @@ struct Control: Equatable {
     var index: Int { options.count < 2 ? 0 : Int((normalized * Double(options.count - 1)).rounded()) }
     var isOn: Bool { normalized > 0.5 }
 
+    /// The pedal's own text, tidied: some values arrive as raw numbers, such as "0.00800005" or "-5.96e-08".
+    var shown: String {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { return "–" }
+        if t.hasPrefix("-0.0 ") { return String(t.dropFirst()) }
+        guard let v = Double(t), t.contains("e") || (t.split(separator: ".").last?.count ?? 0) > 2 else { return t }
+        return String(format: "%.2f", abs(v) < 0.005 ? 0 : v)
+    }
+    /// For pan and balance, which the pedal gives from -1 to 1. Written like its delay and reverb: "30 L".
+    var side: String {
+        let v = Int((normalized * 200 - 100).rounded())
+        return v == 0 ? "C" : "\(abs(v)) \(v < 0 ? "L" : "R")"
+    }
+
     init?(path: String, _ p: [String: Any]) {
         guard let n = p["normalized_value"] as? Double else { return nil }
         self.path = path
@@ -385,6 +399,11 @@ final class OxModel: ObservableObject {
         guard let n = keys.first.flatMap({ controls[$0]?.options.count }), n > 1 else { return }
         set(keys, Double(index) / Double(n - 1))
     }
+
+    /// The compressor has no power control of its own. As on a real 1176, its meter switch does it: OFF, +4, +8 or GR.
+    var compressorOn: Bool { (controls[Self.compressorSwitch]?.index ?? 0) > 0 }
+    func setCompressor(_ on: Bool) { if on != compressorOn { choose([Self.compressorSwitch], on ? 3 : 0) } }
+    static let compressorSwitch = "MASTER/effect_1/meter"
 
     func setFootswitchMode(_ i: Int) { footswitchMode = i; panelSet("right_footswitch_mode", i) }
     func setBypass(_ on: Bool) { bypassed = on; panelSet("bypassed", on) }

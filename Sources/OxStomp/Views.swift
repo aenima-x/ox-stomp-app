@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     /// The least it needs with the presets showing.
-    static let width: CGFloat = 1100
+    static let width: CGFloat = 1100, height: CGFloat = 812
     @ObservedObject var model: OxModel
 
     var body: some View {
@@ -11,7 +11,13 @@ struct ContentView: View {
             case .connected:
                 HStack(spacing: 0) {
                     if model.showsPresets { PresetList(model: model).frame(width: PresetList.width).transition(.move(edge: .leading)) }
-                    VStack(spacing: 0) { Header(model: model); Editor(model: model) }
+                    VStack(spacing: 0) {
+                        Header(model: model)
+                        GeometryReader { g in VStack(spacing: 0) {
+                            Editor(model: model)
+                            Desk(model: model, height: Desk.height(in: g.size))
+                        } }
+                    }
                 }
                 .clipped()
             case .loading: Waiting(title: "Reading the pedal…", detail: "This takes a couple of seconds.", busy: true)
@@ -19,7 +25,7 @@ struct ContentView: View {
             case .failed(let why): Waiting(title: "Couldn't Connect", detail: why + " Retrying…", busy: false)
             }
         }
-        .frame(minWidth: Self.width - (model.showsPresets ? 0 : PresetList.width), minHeight: 790)
+        .frame(minWidth: Self.width - (model.showsPresets ? 0 : PresetList.width), minHeight: Self.height)
         .sheet(isPresented: Binding(get: { model.prompt != nil }, set: { if !$0 { model.prompt = nil } })) {
             if let p = model.prompt { PromptSheet(model: model, prompt: p) }
         }
@@ -126,18 +132,8 @@ struct Header: View {
                 }
                 Spacer(minLength: 0)
                 SaveBar(model: model)
-                Knob(model: model, label: "Output", keys: ["MASTER/out/gain"], size: 46)
-                Button { model.setBypass(!model.bypassed) } label: {
-                    VStack(spacing: 7) {
-                        Lamp(on: !model.bypassed, size: 11)
-                        Footswitch().frame(width: 46, height: 46)
-                        Text(model.bypassed ? "Bypassed" : "Active").font(Theme.label(11)).foregroundStyle(model.bypassed ? Theme.dim : Theme.amber)
-                    }.frame(width: 70).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).help(model.bypassed ? "Turn the pedal on" : "Bypass the pedal")
-                .accessibilityLabel("Pedal").accessibilityValue(model.bypassed ? "Bypassed" : "Active")
             }
-            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
+            .padding(.horizontal, 20).padding(.top, 25).padding(.bottom, 3)
             if let n = model.notice {
                 HStack { Image(systemName: "exclamationmark.triangle.fill"); Text(n); Spacer(); Button("Dismiss") { model.notice = nil } }
                     .font(.callout).padding(10).background(Color.red.opacity(0.3))
@@ -169,48 +165,22 @@ struct Footswitch: View {
     }
 }
 
+/// The part that changes with the tab. It fills the space above the desk, and scrolls only if there is too little.
 struct Editor: View {
     @ObservedObject var model: OxModel
     var body: some View {
         GeometryReader { g in ScrollView {
             Group {
                 switch model.tab {
-                case .cab: CabPage(model: model, height: g.size.height)
+                case .cab: CabPage(model: model)
                 case .eq: EQPage(model: model)
                 case .comp: CompPage(model: model)
                 case .delay: DelayPage(model: model)
                 case .reverb: ReverbPage(model: model)
                 case .pedal: FootswitchPage(model: model)
                 }
-            }.padding(18).frame(maxWidth: .infinity, alignment: .topLeading)
+            }.frame(height: max(g.size.height - 28, 370)).padding(.horizontal, 18).padding(.vertical, 14)
         } }
-    }
-}
-
-/// Evenly spaced knobs.
-struct Knobs: View {
-    @ObservedObject var model: OxModel
-    let prefixes: [String], items: [(label: String, id: String)]
-    var size: CGFloat = 58
-    var centered: Set<String> = []
-    var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            ForEach(items, id: \.id) { k in Knob(model: model, label: k.label, keys: prefixes.map { $0 + k.id }, size: size, centered: centered.contains(k.id)).frame(maxWidth: .infinity) }
-        }
-    }
-}
-
-struct Pick: View {
-    @ObservedObject var model: OxModel
-    let label: String, keys: [String]
-    var titles: [String]?
-    var body: some View {
-        if let c = model.controls[keys[0]] {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(label).font(Theme.label(11)).foregroundStyle(Theme.dim)
-                KeyRow(options: titles ?? c.options, index: c.index) { model.choose(keys, $0) }
-            }
-        }
     }
 }
 
@@ -218,60 +188,28 @@ struct Pick: View {
 
 struct CabPage: View {
     @ObservedObject var model: OxModel
-    let height: CGFloat
-    private func options(_ key: String) -> [String] { model.controls[key]?.options ?? [] }
     private func placed(_ i: Int) -> CabinetScene.Mic {
         let p = "AUX \(i + 1)/"
         return .init(index: model.mics[i], offAxis: model.controls[p + "effect_0/axis"]?.isOn == false, muted: model.controls[p + "out/mute"]?.isOn == true)
     }
 
     var body: some View {
-        let cabs = options("AUX 1/effect_0/cab"), gear = cabs.indices.contains(model.cab) ? Gear.cabs[cabs[model.cab]] : nil, scene = min(max(height - 386, 236), 520) // the picture takes the spare height
-        VStack(spacing: 16) {
-            HStack(alignment: .top, spacing: 16) {
-                Panel("Cabinet", trailing: Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390).help(gear.map { "\($0.about). On the pedal: \($0.original)" } ?? "")) {
-                    CabinetScene(cab: cabs.indices.contains(model.cab) ? cabs[model.cab] : "", mics: [placed(0), placed(1)]).frame(height: scene)
-                        .overlay(alignment: .topTrailing) { if let gear { GearCaption(gear: gear) } }
-                }
-                Panel("Speaker") {
-                    VStack(spacing: 18) {
-                        Knob(model: model, label: "Thermal compression", keys: ["SLOT 1/effect_0/thermal", "SLOT 2/effect_0/thermal"], size: 60)
-                        Knob(model: model, label: "Cone cry", keys: ["SLOT 1/effect_0/cone_cry_master_sensitivity", "SLOT 2/effect_0/cone_cry_master_sensitivity"], size: 60)
-                    }.frame(height: scene)
-                }.frame(width: 190)
+        let cabs = model.controls["AUX 1/effect_0/cab"]?.options ?? [], gear = cabs.indices.contains(model.cab) ? Gear.cabs[cabs[model.cab]] : nil
+        HStack(spacing: 14) {
+            Panel("Cabinet", trailing: Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390).help(gear.map { "\($0.about). On the pedal: \($0.original)" } ?? "")) {
+                CabinetScene(cab: cabs.indices.contains(model.cab) ? cabs[model.cab] : "", mics: [placed(0), placed(1)]).frame(maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) { if let gear { GearCaption(gear: gear) } }
             }
-            HStack(alignment: .top, spacing: 16) {
-                mic(0); mic(1)
-                let sides = ["AUX 3/", "AUX 4/"], index = model.controls["AUX 3/effect_0/room_mic"]?.index ?? 0, shown = Art.room.indices.contains(index) ? Art.room[index] : Art.room[0]
-                Panel("Room", trailing: LampButton(model: model, label: "Mute", keys: sides.map { $0 + "out/mute" })) {
-                    VStack(spacing: 14) {
-                        Chooser(label: "room mic", options: Gear.roomMics, index: index) { model.choose(sides.map { $0 + "effect_0/room_mic" }, $0) }
-                        HStack(spacing: 8) {
-                            MicPortrait(id: shown.id, gear: Art.gearRoom.indices.contains(index) ? Art.gearRoom[index] : nil, pair: shown.pair, muted: model.controls["AUX 3/out/mute"]?.isOn == true)
-                            VStack(spacing: 12) {
-                                Knobs(model: model, prefixes: sides, items: [("Volume", "out/gain"), ("Balance", "effect_0/room_balance")], size: 50, centered: ["effect_0/room_balance"])
-                                HStack(spacing: 6) { LampButton(model: model, label: "Damping", keys: sides.map { $0 + "effect_0/room_damp" }); LampButton(model: model, label: "Low cut", keys: sides.map { $0 + "effect_0/room_hp" }) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func mic(_ i: Int) -> some View {
-        let p = "AUX \(i + 1)/"
-        return Panel("Mic \(i + 1)", trailing: LampButton(model: model, label: "Mute", keys: [p + "out/mute"])) {
-            VStack(spacing: 14) {
-                Chooser(label: "mic \(i + 1)", options: options(p + "effect_0/mic").map(Gear.mic), index: model.mics[i]) { model.setMic(i, $0) }
-                HStack(spacing: 8) {
-                    MicPortrait(id: Art.mics.indices.contains(model.mics[i]) ? Art.mics[model.mics[i]] : "57", muted: model.controls[p + "out/mute"]?.isOn == true)
-                    VStack(spacing: 12) {
-                        Knobs(model: model, prefixes: [p], items: [("Volume", "out/gain"), ("Pan", "out/pan")], size: 50, centered: ["out/pan"])
-                        HStack(spacing: 6) { LampButton(model: model, label: "Off axis", keys: [p + "effect_0/axis"], inverted: true); LampButton(model: model, label: "Low cut", keys: [p + "effect_0/hp"]) }
-                    }
-                }
-            }
+            // Narrow, to leave the room to the picture.
+            Panel("Speaker") {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Knob(model: model, label: "Thermal", keys: ["SLOT 1/effect_0/thermal", "SLOT 2/effect_0/thermal"], size: 44, name: "Thermal compression")
+                    Spacer(minLength: 0)
+                    Knob(model: model, label: "Cone cry", keys: ["SLOT 1/effect_0/cone_cry_master_sensitivity", "SLOT 2/effect_0/cone_cry_master_sensitivity"], size: 44)
+                    Spacer(minLength: 0)
+                }.frame(maxHeight: .infinity)
+            }.frame(width: 102)
         }
     }
 }
@@ -280,46 +218,41 @@ struct EQPage: View {
     @ObservedObject var model: OxModel
     private let bands = [("Bass", "lf"), ("Low Mid", "lmf"), ("Mid", "mf"), ("High Mid", "hmf"), ("Treble", "hf")]
     private func k(_ s: String) -> [String] { model.eqTarget.prefixes.map { $0 + s } }
-    private func control(_ s: String) -> Control? { model.controls[k(s)[0]] }
-
-    private var curve: EQCurve {
-        let active: [EQCurve.Band] = bands.compactMap { _, id in
-            guard control(id + "_enable")?.isOn == true, let f = amount(control(id + "_freq")?.text), let g = amount(control(id + "_gain")?.text) else { return nil }
-            let shelf = control(id + "_shelf_enable")?.isOn == true && (id == "lf" || id == "hf")
-            return .init(freq: f, gain: g, q: max(amount(control(id + "_q")?.text) ?? 1, 0.3), shelf: shelf ? (id == "lf" ? -1 : 1) : 0)
-        }
-        func cut(_ id: String) -> Double? { control(id + "_enable")?.isOn == true ? amount(control(id + "_freq")?.text) : nil }
-        return EQCurve(bands: active, lowCut: cut("lc"), highCut: cut("hc"), enabled: control("master_enable")?.isOn == true)
-    }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Panel("Equalizer", trailing: LampButton(model: model, label: "EQ on", keys: k("master_enable"))) {
-                VStack(spacing: 12) {
-                    KeyRow(options: OxModel.EQTarget.allCases.map(\.rawValue), index: OxModel.EQTarget.allCases.firstIndex(of: model.eqTarget) ?? 0) { model.eqTarget = OxModel.EQTarget.allCases[$0] }
-                    curve.frame(height: 116).help("Approximate curve, computed from the values below")
-                }
-            }
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(bands, id: \.1) { name, id in
-                    Panel(name, trailing: LampSwitch(model: model, label: name, keys: k(id + "_enable"))) {
-                        VStack(spacing: 10) {
-                            Knob(model: model, label: "Gain", keys: k(id + "_gain"), size: 50, centered: true)
-                            Knob(model: model, label: "Frequency", keys: k(id + "_freq"), size: 40)
-                            Knob(model: model, label: "Q", keys: k(id + "_q"), size: 40)
+        let targets = OxModel.EQTarget.allCases
+        Panel("\(model.eqTarget.rawValue) Equalizer", trailing: HStack(spacing: 14) {
+            KeyRow(options: targets.map(\.rawValue), index: targets.firstIndex(of: model.eqTarget) ?? 0) { model.eqTarget = targets[$0] }.frame(width: 270)
+            LampButton(model: model, label: "EQ on", keys: k("master_enable"))
+        }) {
+            VStack(spacing: 12) {
+                EQGraph(model: model, prefixes: model.eqTarget.prefixes).id(model.eqTarget).frame(minHeight: 84, maxHeight: .infinity)
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(bands, id: \.1) { name, id in
+                        column(name) { LampSwitch(model: model, label: name, keys: k(id + "_enable")) } knobs: {
+                            HStack(spacing: 0) {
+                                Knob(model: model, label: "Freq", keys: k(id + "_freq"), size: 26, name: name + " frequency").frame(maxWidth: .infinity)
+                                Knob(model: model, label: "Gain", keys: k(id + "_gain"), size: 26, centered: true, name: name + " gain").frame(maxWidth: .infinity)
+                                Knob(model: model, label: "Q", keys: k(id + "_q"), size: 26, name: name + " Q").frame(maxWidth: .infinity)
+                            }
                         }
+                        Rectangle().fill(.white.opacity(0.07)).frame(width: 1)
                     }
-                }
-                Panel("Cuts") {
-                    VStack(spacing: 10) {
-                        LampButton(model: model, label: "Low cut", keys: k("lc_enable"))
-                        Knob(model: model, label: "Frequency", keys: k("lc_freq"), size: 40)
-                        LampButton(model: model, label: "High cut", keys: k("hc_enable"))
-                        Knob(model: model, label: "Frequency", keys: k("hc_freq"), size: 40)
-                    }
-                }
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach([("Low", "lc"), ("High", "hc")], id: \.1) { name, id in
+                            column(name) { LampSwitch(model: model, label: name + " cut", keys: k(id + "_enable")) } knobs: { Knob(model: model, label: "Cut", keys: k(id + "_freq"), size: 26, name: name + " cut frequency") }
+                        }
+                    }.frame(maxWidth: .infinity)
+                }.fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private func column(_ title: String, @ViewBuilder lamp: () -> some View, @ViewBuilder knobs: () -> some View) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 4) { Text(title.uppercased()).font(Theme.label(10)).tracking(1).foregroundStyle(Theme.cream).lineLimit(1); Spacer(minLength: 0); lamp() }.frame(height: 22)
+            knobs()
+        }.padding(.horizontal, 5).frame(maxWidth: .infinity)
     }
 }
 
@@ -329,72 +262,8 @@ struct LampSwitch: View {
     let label: String, keys: [String]
     var body: some View {
         if let c = model.controls[keys[0]] {
-            Button { model.set(keys, c.isOn ? 0 : 1) } label: { Lamp(on: c.isOn, size: 10).padding(6).background(Key(pressed: c.isOn)) }
+            Button { model.set(keys, c.isOn ? 0 : 1) } label: { Lamp(on: c.isOn, size: 10, color: Theme.red).padding(6).background(Key(pressed: c.isOn, edge: Theme.red)) }
                 .buttonStyle(.plain).help("\(label) on/off").accessibilityLabel(label).accessibilityValue(c.isOn ? "On" : "Off")
-        }
-    }
-}
-
-struct CompPage: View {
-    @ObservedObject var model: OxModel
-    var body: some View {
-        let p = "MASTER/effect_1/"
-        Panel("1176 Compressor") {
-            VStack(spacing: 26) {
-                HStack(alignment: .center, spacing: 10) {
-                    Knob(model: model, label: "Input", keys: [p + "input"], size: 128).frame(maxWidth: .infinity)
-                    Knob(model: model, label: "Output", keys: [p + "output"], size: 128).frame(maxWidth: .infinity)
-                    VStack(spacing: 14) { Knob(model: model, label: "Attack", keys: [p + "attack"], size: 58); Knob(model: model, label: "Release", keys: [p + "release"], size: 58) }.frame(maxWidth: .infinity)
-                }
-                HStack(alignment: .top, spacing: 24) { Pick(model: model, label: "Ratio", keys: [p + "ratio"]); Pick(model: model, label: "Meter", keys: [p + "meter"]) }
-            }.padding(.vertical, 10)
-        }
-    }
-}
-
-struct DelayPage: View {
-    @ObservedObject var model: OxModel
-    private let p = "MASTER/effect_2/"
-    var body: some View {
-        let on = model.controls[p + "power"]?.isOn == true
-        VStack(spacing: 16) {
-            Panel("Delay", trailing: LampButton(model: model, label: "On", keys: [p + "power"])) {
-                VStack(spacing: 16) {
-                    EchoArt(a: amount(model.controls[p + "delay_a"]?.text) ?? 0, b: amount(model.controls[p + "delay_b"]?.text) ?? 0, decay: amount(model.controls[p + "recirc"]?.text) ?? 0, on: on).frame(height: 96)
-                    Pick(model: model, label: "Mode", keys: [p + "mode"])
-                    Knobs(model: model, prefixes: [p], items: [("Time A", "delay_a"), ("Time B", "delay_b"), ("Feedback", "recirc"), ("Mix", "mix"), ("Level", "level")], size: 72, centered: ["level"])
-                    HStack(spacing: 8) { LampButton(model: model, label: "Link A and B", keys: [p + "link"]); LampButton(model: model, label: "Sync to tempo", keys: [p + "sync"]) }
-                }
-            }
-            Panel("Tone & Modulation") {
-                VStack(spacing: 16) {
-                    Knobs(model: model, prefixes: [p], items: [("High pass", "hi_pass"), ("Low pass", "lo_pass"), ("Pan A", "pan_a"), ("Pan B", "pan_b"), ("Rate", "rate"), ("Depth", "depth")], size: 52, centered: ["pan_a", "pan_b"])
-                    Pick(model: model, label: "LFO", keys: [p + "lfo"])
-                }
-            }
-        }
-    }
-}
-
-struct ReverbPage: View {
-    @ObservedObject var model: OxModel
-    private let p = "MASTER/effect_3/"
-    var body: some View {
-        let on = model.controls[p + "power"]?.isOn == true
-        VStack(spacing: 16) {
-            Panel("Plate Reverb", trailing: LampButton(model: model, label: "On", keys: [p + "power"])) {
-                VStack(spacing: 16) {
-                    TailArt(pre: amount(model.controls[p + "pre_delay"]?.text) ?? 0, time: amount(model.controls[p + "reverb_time"]?.text) ?? 1, on: on).frame(height: 96)
-                    Knobs(model: model, prefixes: [p], items: [("Mix", "mix"), ("Reverb time", "reverb_time"), ("Pre-delay", "pre_delay"), ("Bass", "bass"), ("Treble", "treble")], size: 72, centered: ["bass", "treble"])
-                    Pick(model: model, label: "Plate", keys: [p + "plate_a_b_c"])
-                }
-            }
-            Panel("Image & Modulation") {
-                HStack(alignment: .top, spacing: 24) {
-                    Knobs(model: model, prefixes: [p], items: [("Width", "width"), ("Balance", "balance"), ("Rate", "mod_rate"), ("Depth", "mod_depth")], size: 52, centered: ["balance"])
-                    Pick(model: model, label: "Input filter", keys: [p + "input_filter"]).frame(width: 220).padding(.top, 14)
-                }
-            }
         }
     }
 }

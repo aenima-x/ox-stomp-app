@@ -2,7 +2,7 @@
 
 A native Mac app that controls a Universal Audio OX Stomp pedal over USB-C.
 
-![The Cab & Mics page: a Fender Bassman cabinet in a studio with two microphones, their knobs, and the preset list](docs/cab-and-mics.jpg)
+![The Cab & Mics page: a Fender Bassman cabinet in a studio with two microphones, above a mixer with a fader for each channel](docs/cab-and-mics.jpg)
 
 > **This is an unofficial project.** It is not made, endorsed or supported by Universal Audio, and it has no
 > affiliation with them. "Universal Audio", "UA" and "OX Stomp" are trademarks of their owner and are used here only to
@@ -17,6 +17,11 @@ update. The app changes settings and presets on your pedal: **use it at your own
 ## What it does
 
 - Cabinet, microphones, room, speaker, EQ, compressor, delay and reverb, following the pedal's own knobs as they move.
+- A mixing console that stays in view on every page: faders for both microphones, the room and the output, with buttons
+  that light up for each equalizer and effect that is on.
+- Equalizers you can shape on the graph: drag a point for frequency and gain, scroll over it for Q, and double-click it to
+  turn the band on or off.
+- Compressor, delay and reverb as units in a rack.
 - Loads presets, and saves, renames and deletes your own. Factory presets can't be changed.
 - Assigns presets to the six positions of the RIG knob and to rigs A to D.
 - Sets the footswitch mode.
@@ -25,8 +30,8 @@ It doesn't update firmware, register the pedal, or manage preset folders.
 
 | | |
 |---|---|
-| ![Equalizer page](docs/eq.jpg) | ![Delay page](docs/delay.jpg) |
-| ![Reverb page](docs/reverb.jpg) | ![Assign page: RIG knob and footswitches](docs/assign.jpg) |
+| ![Equalizer page: a curve with a point for each band](docs/eq.jpg) | ![Compressor page: a rack unit with four knobs and a meter](docs/compressor.jpg) |
+| ![Delay page: a blue rack unit with a red display](docs/delay.jpg) | ![Reverb page: a grey rack unit with a meter](docs/reverb.jpg) |
 
 ## Requirements
 
@@ -49,6 +54,8 @@ Only one app can use the pedal at a time, so quit UA Connect first if it's conne
 
 - **Saving in bypass:** bypass works by muting the outputs, and the mutes are saved with the preset. The app switches the
   pedal on for a moment while saving, so that the preset doesn't load silent.
+- **Compressor:** the pedal has no on/off control for it. The app uses its meter switch, which turns it off in the OFF
+  position.
 - **RIG knob:** assigning a preset to the position in use loads it at once. Rigs A to D change on the next press.
 - **EQ curve:** it's calculated from the values shown. It isn't a measurement.
 - **Errors:** the pedal sometimes answers `device.database_error`. The app tries again where that is safe. Every warning

@@ -16,7 +16,8 @@ public enum OxError: LocalizedError {
     }
 }
 
-public enum Service: Int, Sendable { case panel = 4715, engine = 4718, system = 4792 }
+/// `mixer` is the pedal's internal audio engine. It is only read, for its meters.
+public enum Service: Int, Sendable { case panel = 4715, engine = 4718, mixer = 4740, system = 4792 }
 
 /// Everything this app is ever allowed to change. Firmware, registration, reboot, preset folders
 /// and imports are deliberately unreachable. Presets are only written through `OxClient`'s own
@@ -36,7 +37,7 @@ enum WritePolicy {
             let name = String(path.dropFirst(prefix.count))
             return panelProperties.contains(name) || rigUIDs.contains(name) || rigSlots.contains(name)
         case .engine: return path.hasPrefix("/devices/") && path.contains("/controls/") && path.hasSuffix("/normalized_value")
-        case .system: return false
+        case .mixer, .system: return false
         }
     }
     /// The pedal stores any rig assignment without checking it, so it's checked here.
@@ -370,13 +371,14 @@ extension OxClient {
         let multi: [String: Any] = ["data": [7, "x"], "string": ["a", "b", "c"], "name": [0, 1, 2], "parent": [0, 0, 0], "path": [1, 2]]
         expect(expandMulti(multi)?.map(\.0) == ["/a/b", "/a/c"], "multi expansion")
         for p in ["/software/system/reboot", "/software/system/update/task", "/software/api2/register_pedal"] {
-            for s in [Service.panel, .engine, .system] { expect(!WritePolicy.allowsSet(s, p) && !WritePolicy.allowsPost(s, p), "blocked \(p)") }
+            for s in [Service.panel, .engine, .mixer, .system] { expect(!WritePolicy.allowsSet(s, p) && !WritePolicy.allowsPost(s, p), "blocked \(p)") }
         }
         for c in ["save", "save_as", "delete", "rename", "load"] { expect(WritePolicy.allowsPost(.engine, "/presets/devices/ox-stomp/" + c) && !WritePolicy.allowsPost(.panel, "/presets/devices/ox-stomp/" + c), "allowed preset \(c)") }
         expect(isSafePresetName("000000_Ñandú 2_cab1_mic0_mic1") && !["", "../x", "a/b", "a\\b", ".x", "a\nb"].contains(where: isSafePresetName), "preset names")
         for c in ["delete_folder", "delete_modified", "import", "export", "move", "new_folder", "save_modified", "save_control_map"] { expect(!WritePolicy.allowsPost(.engine, "/presets/devices/ox-stomp/" + c), "blocked preset \(c)") }
         expect(!WritePolicy.allowsSet(.panel, "/panel/emperor_state/registration_updated"), "blocked registration flag")
         expect(WritePolicy.allowsSet(.panel, "/panel/emperor_state/bypassed"), "bypass allowed")
+        expect(!WritePolicy.allowsSet(.mixer, "/mixers/a/buses/b/effects/effect_1/controls/meter/normalized_value"), "internal mixer is read-only")
         let rig = "/panel/emperor_state/rig_uid_6", slot = "/panel/emperor_state/rig_D_index"
         expect(WritePolicy.allowsSet(.panel, rig) && WritePolicy.allowsSet(.panel, slot) && !WritePolicy.allowsSet(.panel, "/panel/emperor_state/rig_uid_7"), "rig assignment allowed")
         expect(WritePolicy.allowsValue(rig, String(repeating: "a1", count: 16)) && !WritePolicy.allowsValue(rig, "nope") && !WritePolicy.allowsValue(rig, 3), "rig ids")
