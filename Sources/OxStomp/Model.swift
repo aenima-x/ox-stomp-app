@@ -70,6 +70,12 @@ final class OxModel: ObservableObject {
     /// Every warning shown so far, also the ones already dismissed.
     private(set) var notices: [String] = []
     @Published var search = ""
+    /// Whether the preset column is showing. Remembered between launches.
+    @Published private(set) var showsPresets = UserDefaults.standard.object(forKey: "showsPresets") as? Bool ?? true
+    func togglePresets() {
+        showsPresets.toggle()
+        if ProcessInfo.processInfo.environment["OX_DEMO"] == nil { UserDefaults.standard.set(showsPresets, forKey: "showsPresets") }
+    }
     @Published var tab = Tab.cab
     @Published var eqTarget = EQTarget.master
 

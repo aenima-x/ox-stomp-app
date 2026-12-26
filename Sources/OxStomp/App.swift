@@ -13,6 +13,9 @@ struct OxStompApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 830)
         .commands {
+            CommandGroup(replacing: .sidebar) {
+                Button(model.showsPresets ? "Hide Presets" : "Show Presets") { PresetToggle.toggle(model) }.keyboardShortcut("s", modifiers: [.control, .command])
+            }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { if let p = model.userPreset { model.prompt = .replace(p) } else { model.askSaveAs() } }.keyboardShortcut("s").disabled(!ready)
                 Button("Save As…") { model.askSaveAs() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!ready)
@@ -94,6 +97,26 @@ extension Delegate {
             if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: v.bounds.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: n, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
             try? await Task.sleep(for: .milliseconds(30))
         }
+        // One button beside the search field hides the presets, another beside the title shows them again.
+        func picture(_ name: String) {
+            guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
+        }
+        let shown0 = model.showsPresets, frame0 = window.frame
+        await send(.leftMouseDown, 214, 52, 3); await send(.leftMouseUp, 214, 52, 3)
+        try? await Task.sleep(for: .milliseconds(500))
+        let hidden = !model.showsPresets
+        picture("hidden")
+        window.setFrame(NSRect(x: frame0.minX, y: frame0.minY, width: 100, height: frame0.height), display: true)
+        try? await Task.sleep(for: .milliseconds(300))
+        let narrow = window.frame.width
+        picture("hidden-narrow")
+        await send(.leftMouseDown, 34, 62, 4); await send(.leftMouseUp, 34, 62, 4)
+        try? await Task.sleep(for: .milliseconds(500))
+        picture("shown-again")
+        print("presets shown \(shown0) -> hidden \(hidden) -> shown \(model.showsPresets); window width \(frame0.width), narrowest hidden \(narrow), after showing \(window.frame.width)")
+        window.setFrame(frame0, display: true); try? await Task.sleep(for: .milliseconds(300))
         let right = v.bounds.width, was = model.bypassed
         await send(.leftMouseDown, right - 56, 64, 1); await send(.leftMouseUp, right - 56, 64, 1)
         try? await Task.sleep(for: .milliseconds(150))

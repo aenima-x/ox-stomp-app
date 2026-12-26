@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ContentView: View {
+    /// The least it needs with the presets showing.
+    static let width: CGFloat = 1100
     @ObservedObject var model: OxModel
 
     var body: some View {
@@ -8,15 +10,16 @@ struct ContentView: View {
             switch model.status {
             case .connected:
                 HStack(spacing: 0) {
-                    PresetList(model: model).frame(width: 236)
+                    if model.showsPresets { PresetList(model: model).frame(width: PresetList.width).transition(.move(edge: .leading)) }
                     VStack(spacing: 0) { Header(model: model); Editor(model: model) }
                 }
+                .clipped()
             case .loading: Waiting(title: "Reading the pedal…", detail: "This takes a couple of seconds.", busy: true)
             case .searching: Waiting(title: "Connect your OX Stomp", detail: "Power it on and connect it to your Mac with a USB-C data cable.", busy: true)
             case .failed(let why): Waiting(title: "Couldn't Connect", detail: why + " Retrying…", busy: false)
             }
         }
-        .frame(minWidth: 1100, minHeight: 790)
+        .frame(minWidth: Self.width - (model.showsPresets ? 0 : PresetList.width), minHeight: 790)
         .sheet(isPresented: Binding(get: { model.prompt != nil }, set: { if !$0 { model.prompt = nil } })) {
             if let p = model.prompt { PromptSheet(model: model, prompt: p) }
         }
@@ -41,17 +44,43 @@ struct Waiting: View {
     }
 }
 
+/// Shows or hides the preset column. Kept below the title bar, which would take its clicks.
+struct PresetToggle: View {
+    @ObservedObject var model: OxModel
+
+    /// The window doesn't grow by itself when its contents need more room, so a narrow one is widened first.
+    static func toggle(_ model: OxModel) {
+        if !model.showsPresets, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }), w.frame.width < ContentView.width {
+            var f = w.frame
+            f.size.width = ContentView.width
+            if let screen = w.screen?.visibleFrame { f.origin.x = max(screen.minX, min(f.minX, screen.maxX - f.width)) }
+            w.setFrame(f, display: true)
+        }
+        withAnimation(.easeInOut(duration: 0.2)) { model.togglePresets() }
+    }
+    var body: some View {
+        Button { Self.toggle(model) } label: {
+            Image(systemName: "sidebar.left").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.dim).frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(model.showsPresets ? "Hide the presets (⌃⌘S)" : "Show the presets (⌃⌘S)")
+        .accessibilityLabel(model.showsPresets ? "Hide Presets" : "Show Presets")
+    }
+}
+
 struct PresetList: View {
+    static let width: CGFloat = 236
     @ObservedObject var model: OxModel
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: 4) { HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
                 TextField("Search presets", text: $model.search).textFieldStyle(.plain)
             }
             .font(.system(size: 12)).padding(.horizontal, 10).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 8).fill(Theme.well).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.08))))
-            .padding(.horizontal, 12).padding(.top, 38).padding(.bottom, 8)
+                PresetToggle(model: model)
+            }
+            .padding(.leading, 12).padding(.trailing, 8).padding(.top, 38).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(model.visibleBanks) { bank in
@@ -90,6 +119,7 @@ struct Header: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 18) {
+                if !model.showsPresets { PresetToggle(model: model).padding(.trailing, -8) }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(model.currentPresetName.isEmpty ? "No Preset" : model.currentPresetName).font(.system(size: 25, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
                     HStack(spacing: 6) { Lamp(on: true, size: 6); Text("OX Stomp connected · firmware \(model.firmware)").font(.system(size: 11)).foregroundStyle(Theme.dim) }
