@@ -105,7 +105,7 @@ struct Chooser: View {
             Menu {
                 ForEach(options.indices, id: \.self) { i in Button { choose(i) } label: { if i == index { Label(options[i], systemImage: "checkmark") } else { Text(options[i]) } } }
             } label: {
-                Text(options.indices.contains(index) ? options[index] : "–").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Theme.amber).lineLimit(1).frame(maxWidth: .infinity)
+                Text(options.indices.contains(index) ? options[index] : "–").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Theme.amber).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel(label)
             step(1)

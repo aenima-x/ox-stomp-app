@@ -2,9 +2,14 @@
 
 A native Mac app that controls a Universal Audio OX Stomp pedal over USB-C.
 
+![The Cab & Mics page: a Fender Bassman cabinet in a studio with two microphones, their knobs, and the preset list](docs/cab-and-mics.jpg)
+
 > **This is an unofficial project.** It is not made, endorsed or supported by Universal Audio, and it has no
 > affiliation with them. "Universal Audio", "UA" and "OX Stomp" are trademarks of their owner and are used here only to
 > say which pedal the app works with. Please don't contact Universal Audio about problems with this app.
+>
+> Amplifier, speaker and microphone names (Fender, Marshall, Celestion, Shure and others) belong to their owners. They
+> only tell which real equipment each of the pedal's models is understood to be based on.
 
 The protocol isn't documented, so it was worked out by observing one pedal. It may stop working after a firmware
 update. The app changes settings and presets on your pedal: **use it at your own risk.**
@@ -17,6 +22,11 @@ update. The app changes settings and presets on your pedal: **use it at your own
 - Sets the footswitch mode.
 
 It doesn't update firmware, register the pedal, or manage preset folders.
+
+| | |
+|---|---|
+| ![Equalizer page](docs/eq.jpg) | ![Delay page](docs/delay.jpg) |
+| ![Reverb page](docs/reverb.jpg) | ![Assign page: RIG knob and footswitches](docs/assign.jpg) |
 
 ## Requirements
 
@@ -53,6 +63,9 @@ again (it takes a few minutes of GPU time):
 ```bash
 swiftc -O "$PWD/art/render.swift" -o /tmp/render && /tmp/render art/images 350
 ```
+
+The screenshots show another set of pictures, which isn't in this repository. A copy built from here draws the
+cabinets and microphones described above.
 
 ## For developers
 

@@ -219,12 +219,6 @@ struct Pick: View {
 struct CabPage: View {
     @ObservedObject var model: OxModel
     let height: CGFloat
-    static let roomMics = ["Condenser Stereo", "Ribbon Stereo", "Condenser Mono", "Condenser 67 Mono", "Ribbon 84 Mono", "Ribbon 121 Mono"]
-    static func pretty(_ s: String) -> String {
-        if s == "direct" { return "Direct" }
-        let t = s.replacingOccurrences(of: "_", with: " ")
-        return t == s ? s : t.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-    }
     private func options(_ key: String) -> [String] { model.controls[key]?.options ?? [] }
     private func placed(_ i: Int) -> CabinetScene.Mic {
         let p = "AUX \(i + 1)/"
@@ -232,11 +226,12 @@ struct CabPage: View {
     }
 
     var body: some View {
-        let cabs = options("AUX 1/effect_0/cab"), scene = min(max(height - 386, 236), 520) // the picture takes the spare height
+        let cabs = options("AUX 1/effect_0/cab"), gear = cabs.indices.contains(model.cab) ? Gear.cabs[cabs[model.cab]] : nil, scene = min(max(height - 386, 236), 520) // the picture takes the spare height
         VStack(spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
-                Panel("Cabinet", trailing: Chooser(label: "cabinet", options: cabs.map(Self.pretty), index: model.cab) { model.setCab($0) }.frame(width: 300)) {
+                Panel("Cabinet", trailing: Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390).help(gear.map { "\($0.about). On the pedal: \($0.original)" } ?? "")) {
                     CabinetScene(cab: cabs.indices.contains(model.cab) ? cabs[model.cab] : "", mics: [placed(0), placed(1)]).frame(height: scene)
+                        .overlay(alignment: .topTrailing) { if let gear { GearCaption(gear: gear) } }
                 }
                 Panel("Speaker") {
                     VStack(spacing: 18) {
@@ -250,9 +245,9 @@ struct CabPage: View {
                 let sides = ["AUX 3/", "AUX 4/"], index = model.controls["AUX 3/effect_0/room_mic"]?.index ?? 0, shown = Art.room.indices.contains(index) ? Art.room[index] : Art.room[0]
                 Panel("Room", trailing: LampButton(model: model, label: "Mute", keys: sides.map { $0 + "out/mute" })) {
                     VStack(spacing: 14) {
-                        Chooser(label: "room mic", options: Self.roomMics, index: index) { model.choose(sides.map { $0 + "effect_0/room_mic" }, $0) }
+                        Chooser(label: "room mic", options: Gear.roomMics, index: index) { model.choose(sides.map { $0 + "effect_0/room_mic" }, $0) }
                         HStack(spacing: 8) {
-                            MicPortrait(id: shown.id, pair: shown.pair, muted: model.controls["AUX 3/out/mute"]?.isOn == true)
+                            MicPortrait(id: shown.id, gear: Art.gearRoom.indices.contains(index) ? Art.gearRoom[index] : nil, pair: shown.pair, muted: model.controls["AUX 3/out/mute"]?.isOn == true)
                             VStack(spacing: 12) {
                                 Knobs(model: model, prefixes: sides, items: [("Volume", "out/gain"), ("Balance", "effect_0/room_balance")], size: 50, centered: ["effect_0/room_balance"])
                                 HStack(spacing: 6) { LampButton(model: model, label: "Damping", keys: sides.map { $0 + "effect_0/room_damp" }); LampButton(model: model, label: "Low cut", keys: sides.map { $0 + "effect_0/room_hp" }) }
@@ -268,7 +263,7 @@ struct CabPage: View {
         let p = "AUX \(i + 1)/"
         return Panel("Mic \(i + 1)", trailing: LampButton(model: model, label: "Mute", keys: [p + "out/mute"])) {
             VStack(spacing: 14) {
-                Chooser(label: "mic \(i + 1)", options: options(p + "effect_0/mic").map(Self.pretty), index: model.mics[i]) { model.setMic(i, $0) }
+                Chooser(label: "mic \(i + 1)", options: options(p + "effect_0/mic").map(Gear.mic), index: model.mics[i]) { model.setMic(i, $0) }
                 HStack(spacing: 8) {
                     MicPortrait(id: Art.mics.indices.contains(model.mics[i]) ? Art.mics[model.mics[i]] : "57", muted: model.controls[p + "out/mute"]?.isOn == true)
                     VStack(spacing: 12) {

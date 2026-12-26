@@ -27,6 +27,8 @@ OX_ART=$PWD/art/images OX_SELFTEST=1 "$B"                                       
 OX_ART=$PWD/art/images OX_DEMO=research/nodes.json OX_SNAPSHOT=/tmp/shots "$B"       # no pedal; the folder must exist
 ```
 
+Demo mode takes about 45 s; `OX_PART=pictures` and `OX_PART=clicks` run its two halves, which can go at the same time. The README's screenshots (`docs/`) are its `tab<n>.png` files converted to JPEG.
+
 Others: `OX_DEMO_USER` (demo with a user preset active), `OX_KEEP` (self-test leaves its preset behind), `OX_DEBUG` (protocol trace), `OX_ICON=<file.png>` (writes the icon and quits; used by `build.sh`).
 
 `research/nodes.json` is git-ignored. Without it, demo mode has no data; generate it from a connected pedal with `cd research && python3 crawl.py .`
@@ -76,6 +78,10 @@ swiftc -O "$PWD/art/render.swift" -o /tmp/render     # absolute path: it finds s
 /tmp/render art/images 350                           # everything
 /tmp/render /tmp/draft 40 1 cab_4x12                 # quick draft: samples, scale, name filter
 ```
+
+`art/import-gear.sh <folder>` copies the owner's own set of pictures into `art/images/gear`, which is git-ignored. When present, `CabinetScene` and `MicPortrait` use it; otherwise they fall back to the renders above. All its layers share one camera and are stacked without any placement data.
+
+`Gear.swift` maps the pedal's cabinet and mic ids to the real equipment names shown in the app. It is display only: what is sent to the pedal is still the option's position.
 
 ## Repository
 
