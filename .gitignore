@@ -1,0 +1,8 @@
+.build/
+dist/
+research/__pycache__/
+.DS_Store
+# Data read from the pedal, with its identifier
+research/nodes.json
+research/panel.json
+backup/

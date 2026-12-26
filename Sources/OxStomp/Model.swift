@@ -1,0 +1,672 @@
+import Foundation
+import OxKit
+
+struct Control: Equatable {
+    var path: String
+    var name: String
+    var normalized: Double
+    var text: String
+    var options: [String]
+    var index: Int { options.count < 2 ? 0 : Int((normalized * Double(options.count - 1)).rounded()) }
+    var isOn: Bool { normalized > 0.5 }
+
+    init?(path: String, _ p: [String: Any]) {
+        guard let n = p["normalized_value"] as? Double else { return nil }
+        self.path = path
+        normalized = n
+        name = p["name"] as? String ?? ""
+        text = (p["string_value"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        options = (p["string_values"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+}
+
+struct Preset: Identifiable, Hashable {
+    let id: String
+    let title: String
+    /// The name as stored, with the cabinet and microphones in it.
+    let rawName: String
+    /// Factory presets are read-only.
+    let isUser: Bool
+
+    init(uid: String, rawName: String, isUser: Bool = false) {
+        id = uid
+        self.rawName = rawName
+        self.isUser = isUser
+        title = Preset.clean(rawName)
+    }
+    /// "000000_4x12 Green Punch 1_cab20_mic5_mic4" -> "4x12 Green Punch 1"
+    static func clean(_ raw: String) -> String {
+        raw.replacingOccurrences(of: #"^\d{6}_|_cab\d+_mic\d+_mic\d+(_\d+)?$"#, with: "", options: .regularExpression)
+    }
+    /// The way the pedal's own presets are named; `index` is the number at the front.
+    static func stored(_ title: String, index: String = "000000", cab: Int, mics: [Int]) -> String { "\(index)_\(title)_cab\(cab)_mic\(mics[0])_mic\(mics[1])" }
+    /// What the user typed, without anything that can't be in a file name.
+    static func tidy(_ typed: String) -> String {
+        let plain = String(typed.unicodeScalars.map { "/\\:".unicodeScalars.contains($0) ? "-" : CharacterSet.controlCharacters.contains($0) ? " " : Character($0) })
+        return String(plain.trimmingCharacters(in: .whitespaces).drop { $0 == "." }.prefix(40)).trimmingCharacters(in: .whitespaces)
+    }
+}
+
+struct Bank: Identifiable {
+    static let knob = "RIG Knob", user = "Your Presets"
+    let id: String
+    let presets: [Preset]
+}
+
+@MainActor
+final class OxModel: ObservableObject {
+    enum Status: Equatable { case searching, loading, connected, failed(String) }
+
+    @Published private(set) var status = Status.searching
+    @Published private(set) var controls: [String: Control] = [:]
+    @Published private(set) var bypassed = true
+    @Published private(set) var cab = 0
+    @Published private(set) var mics = [0, 0]
+    @Published private(set) var banks: [Bank] = []
+    @Published private(set) var currentPreset = ""
+    @Published private(set) var currentPresetName = ""
+    @Published private(set) var firmware = ""
+    @Published var notice: String? { didSet { if let notice, !notice.isEmpty { notices.append(notice); Log.add("shown: \(notice)") } } }
+    /// Every warning shown so far, also the ones already dismissed.
+    private(set) var notices: [String] = []
+    @Published var search = ""
+    @Published var tab = Tab.cab
+    @Published var eqTarget = EQTarget.master
+
+    enum Tab: String, CaseIterable { case cab = "Cab & Mics", eq = "EQ", comp = "Compressor", delay = "Delay", reverb = "Reverb", pedal = "Assign" }
+    enum EQTarget: String, CaseIterable {
+        case master = "Master", mic1 = "Mic 1", mic2 = "Mic 2", room = "Room"
+        var prefixes: [String] {
+            switch self {
+            case .master: return ["MASTER/effect_0/"]
+            case .mic1: return ["AUX 1/effect_1/"]
+            case .mic2: return ["AUX 2/effect_1/"]
+            case .room: return ["AUX 3/effect_1/", "AUX 4/effect_1/"]
+            }
+        }
+    }
+
+    @Published var footswitchMode = 0
+    /// Position on the RIG knob (from 0) of rigs A, B, C and D, and what the six positions hold.
+    @Published var rigSlots: [Int] = []
+    @Published var rigKnob: [Preset] = []
+    /// The position the pedal is on (from 0).
+    @Published private(set) var rigPosition = 0
+
+    /// True once something has changed since the preset was loaded or saved.
+    @Published private(set) var edited = false
+    @Published private(set) var saving = false
+    /// The question on screen, if any, and the name being typed in it.
+    @Published var prompt: Prompt?
+    @Published var draftName = ""
+    enum Prompt: Equatable { case saveAs, replace(Preset), rename(Preset), delete(Preset), assign(Preset, Int) }
+    private var settledAt = Date.distantPast
+    private var known: [String: Preset] = [:]
+    private var knobRead = 0
+    /// Every preset on the pedal, by id.
+    private var catalog: [String: Preset] = [:]
+
+    private var client: OxClient?
+    private var device = ""
+    private var keyByPath: [String: String] = [:]
+    private var editing: Set<String> = []
+    private var dirty: Set<String> = []
+    private var panelDirty = false, presetDirty = false, knobDirty = false
+    private var refreshing = false
+    private var outbox: [String: Double] = [:]
+    private var sending = false
+    private static let panel = "/panel/emperor_state"
+    private static let tracing = ProcessInfo.processInfo.environment["OX_DEBUG"] != nil
+
+    init() {
+        let env = ProcessInfo.processInfo.environment
+        if let file = env["OX_DEMO"] { loadDemo(file) } else if env["OX_ICON"] == nil { Task { await watch() } }
+    }
+
+    /// Developer aid: OX_DEMO=research/nodes.json shows recorded values without touching the pedal.
+    private func loadDemo(_ file: String) {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: file)),
+              let nodes = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else { return }
+        for (path, p) in nodes {
+            let parts = path.split(separator: "/").map(String.init)
+            if p["type"] as? String == "device" { currentPreset = p["preset_uid"] as? String ?? ""; currentPresetName = Preset.clean(p["preset_name"] as? String ?? "") }
+            guard parts.count > 6, parts[0] == "devices", parts[parts.count - 2] == "controls",
+                  let channel = nodes["/" + parts[0..<4].joined(separator: "/")]?["name"] as? String, let c = Control(path: path, p) else { continue }
+            controls["\(channel)/\(parts[4] == "outputs" ? "out" : parts[5])/\(parts.last!)"] = c
+        }
+        let all = nodes.values.filter { $0["type"] as? String == "preset" && ($0["preset_name"] as? String)?.contains("_cab") == true }
+            .map { Preset(uid: $0["uid"] as? String ?? "", rawName: $0["preset_name"] as? String ?? "", isUser: $0["factory"] as? Bool == false) }.sorted { $0.title < $1.title }
+        let ordered = all.filter { $0.id == currentPreset } + all.filter { $0.id != currentPreset }
+        banks = [Bank(id: Bank.knob, presets: Array(ordered.prefix(6))), Bank(id: Bank.user, presets: all.filter(\.isUser)), Bank(id: "Other Presets", presets: ordered.dropFirst(6).filter { !$0.isUser })]
+        cab = controls["AUX 1/effect_0/cab"]?.index ?? 0
+        mics = [1, 2].map { controls["AUX \($0)/effect_0/mic"]?.index ?? 0 }
+        rigKnob = banks[0].presets; rigSlots = [3, 1, 2, 3]; footswitchMode = 5; bypassed = false; firmware = "demo"; status = .connected
+        if ProcessInfo.processInfo.environment["OX_DEMO_USER"] != nil, let p = all.first(where: \.isUser) { currentPreset = p.id; currentPresetName = p.title; edited = true }
+    }
+
+    // MARK: Connection
+
+    /// Looks for the pedal for as long as the app runs, and reconnects after unplugging.
+    private func watch() async {
+        while !Task.isCancelled {
+            if client == nil {
+                if let path = OxUSB.findPort() { await connect(path) }
+                else if status != .searching { status = .searching }
+            }
+            try? await Task.sleep(for: .seconds(client == nil ? 1.5 : 1))
+        }
+    }
+
+    private func connect(_ path: String) async {
+        status = .loading
+        do {
+            let c = try OxClient(path: path, name: "ox-stomp-app")
+            client = c
+            c.onChange = { [weak self] port, path, _ in Task { @MainActor in self?.changed(port, path) } }
+            c.onDisconnect = { [weak self, weak c] in Task { @MainActor in self?.lost(c) } }
+            try await c.connect()
+            try await load(c)
+            status = .connected
+            notice = nil
+        } catch {
+            client?.close(); client = nil
+            status = .failed(error.localizedDescription)
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    func shutdown() async {
+        let c = client
+        client = nil
+        await c?.disconnect()
+    }
+
+    private func lost(_ c: OxClient?) {
+        guard c === client else { return }
+        client = nil
+        controls = [:]; keyByPath = [:]; dirty = []; outbox = [:]; editing = []
+        status = .searching
+    }
+
+    private func load(_ c: OxClient) async throws {
+        firmware = ((try? await c.get(.system, "/version/version/value")) as? String ?? "").components(separatedBy: "-").first ?? ""
+        guard let id = try await c.node(.engine, "/devices").children.first else { throw OxError.unexpected("no device") }
+        device = id
+        let root = "/devices/" + id
+        try await c.subscribe(.engine, root, recursive: true)
+        try await c.subscribe(.panel, Self.panel, recursive: true)
+
+        // Which effect slots matter, by the pedal's own channel names.
+        let wanted = ["SLOT 1": [0], "SLOT 2": [0], "AUX 1": [0, 1], "AUX 2": [0, 1], "AUX 3": [0, 1], "AUX 4": [0, 1], "MASTER": [0, 1, 2, 3]]
+        var loaded: [String: Control] = [:]
+        for kind in ["tracks", "buses"] {
+            for channel in try await c.node(.engine, "\(root)/\(kind)").children {
+                let base = "\(root)/\(kind)/\(channel)"
+                guard let name = try await c.node(.engine, base).properties["name"] as? String, let slots = wanted[name] else { continue }
+                let folders = slots.map { ("effect_\($0)", "\(base)/effects/effect_\($0)/controls") } + [("out", "\(base)/outputs/main/controls")]
+                for (label, folder) in folders {
+                    for child in try await c.node(.engine, folder).children {
+                        let path = "\(folder)/\(child)", key = "\(name)/\(label)/\(child)"
+                        if let control = Control(path: path, try await c.node(.engine, path).properties) {
+                            loaded[key] = control; keyByPath[path] = key
+                        }
+                    }
+                }
+            }
+        }
+        controls = loaded
+        try await refreshPanel(c)
+        try await refreshPreset(c)
+        try await loadPresets(c)
+    }
+
+    private func loadPresets(_ c: OxClient) async throws {
+        var factory: [Bank] = []
+        if let text = try await c.get(.panel, Self.panel + "/rig_sets/value") as? String,
+           let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
+            factory = (json["banks"] as? [[String: Any]] ?? []).map { b in
+                Bank(id: b["name"] as? String ?? "", presets: (b["slots"] as? [[String: Any]] ?? []).compactMap {
+                    guard let u = $0["preset_uid"] as? String, let n = $0["preset_name"] as? String else { return nil }
+                    return Preset(uid: u, rawName: n)
+                })
+            }
+        }
+        let listed = Set(factory.flatMap(\.presets).map(\.id)), folder = "/presets/devices/ox-stomp/presets"
+        let factoryNames = Dictionary(factory.flatMap(\.presets).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var others: [Preset] = []
+        for uid in try await c.node(.engine, folder).children where !listed.contains(uid) {
+            if known[uid] == nil {
+                let p = try await c.node(.engine, "\(folder)/\(uid)").properties
+                if let n = p["preset_name"] as? String { known[uid] = Preset(uid: uid, rawName: n, isUser: p["factory"] as? Bool == false) }
+            }
+            if let p = known[uid] { others.append(p) }
+        }
+        others.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        catalog = factoryNames.merging(others.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        banks = [Bank(id: Bank.knob, presets: rigKnob)] + [Bank(id: Bank.user, presets: others.filter(\.isUser)), Bank(id: "Other Presets", presets: others.filter { !$0.isUser })].filter { !$0.presets.isEmpty } + factory
+        try await refreshKnob(c)
+    }
+
+    /// What the six positions of the RIG knob hold right now.
+    private func refreshKnob(_ c: OxClient) async throws {
+        knobRead += 1
+        let mine = knobRead
+        var all: [Preset] = []
+        for i in 1...6 {
+            let uid = try await c.get(.panel, "\(Self.panel)/rig_uid_\(i)/value") as? String ?? ""
+            if !uid.isEmpty, catalog[uid] == nil, let p = try? await c.node(.engine, "/presets/devices/ox-stomp/presets/\(uid)").properties, let n = p["preset_name"] as? String {
+                catalog[uid] = Preset(uid: uid, rawName: n, isUser: p["factory"] as? Bool == false) // made elsewhere since
+            }
+            all.append(catalog[uid] ?? Preset(uid: "", rawName: "–"))
+        }
+        guard mine == knobRead else { return } // a later reading has newer values
+        if all != rigKnob { rigKnob = all }
+        if let i = banks.firstIndex(where: { $0.id == Bank.knob }), banks[i].presets != all { banks[i] = Bank(id: Bank.knob, presets: all) }
+    }
+
+    var visibleBanks: [Bank] {
+        guard !search.isEmpty else { return banks }
+        return banks.filter { $0.id != Bank.knob }.compactMap { b in // those are in the other lists too
+            let hits = b.presets.filter { $0.title.localizedCaseInsensitiveContains(search) }
+            return hits.isEmpty ? nil : Bank(id: b.id, presets: hits)
+        }
+    }
+
+    // MARK: Changes coming from the pedal
+
+    private(set) var eventTally: [String: Int] = [:]
+
+    private func changed(_ port: Int, _ path: String) {
+        if Self.tracing { eventTally["\(port) \(path.split(separator: "/").first ?? "-")", default: 0] += 1 }
+        if path.hasPrefix(Self.panel) { panelDirty = true; if path.contains("/rig_uid_") { knobDirty = true } }
+        else if path.hasPrefix("/devices/") {
+            if path.hasPrefix("/devices/\(device)/preset_") { presetDirty = true }
+            else if let r = path.range(of: "/controls/") {
+                let end = path[r.upperBound...].firstIndex(of: "/") ?? path.endIndex
+                if let key = keyByPath[String(path[..<end])] { dirty.insert(key) }
+            }
+        }
+        guard !refreshing, panelDirty || presetDirty || !dirty.isEmpty else { return }
+        refreshing = true
+        Task { await refresh() }
+    }
+
+    private func refresh() async {
+        defer { refreshing = false }
+        var failures = 0
+        while let c = client, panelDirty || presetDirty || !dirty.isEmpty {
+            try? await Task.sleep(for: .milliseconds(25)) // let bursts settle
+            let keys = dirty, panel = panelDirty, preset = presetDirty, knob = knobDirty, started = Date()
+            dirty = []; panelDirty = false; presetDirty = false; knobDirty = false
+            do {
+                if panel { try await refreshPanel(c) }
+                if knob { try await refreshKnob(c) }
+                if preset { try await refreshPreset(c) }
+                var fresh: [String: Control] = [:]
+                for key in keys {
+                    guard let path = controls[key]?.path else { continue }
+                    fresh[key] = Control(path: path, try await c.node(.engine, path).properties)
+                }
+                guard c === client else { return }
+                var next = controls
+                for (key, var control) in fresh {
+                    if editing.contains(key) || outbox[key] != nil, let mine = controls[key] { control.normalized = mine.normalized }
+                    if let old = controls[key], !key.hasSuffix("/mute"), abs(old.normalized - control.normalized) > 1e-4, Date().timeIntervalSince(settledAt) > 1.5 { edited = true }
+                    next[key] = control
+                }
+                if next != controls { controls = next }
+                failures = 0
+                let took = Date().timeIntervalSince(started)
+                if Self.tracing, took > 0.4 { print("[model] slow refresh \(String(format: "%.2f", took))s for \(keys.count) controls") }
+            } catch {
+                // Nothing may be forgotten here, or the window would show stale values.
+                guard c === client else { return }
+                dirty.formUnion(keys); panelDirty = panelDirty || panel; presetDirty = presetDirty || preset; knobDirty = knobDirty || knob
+                failures += 1
+                if Self.tracing { print("[model] refresh failed (\(failures)): \(error.localizedDescription)") }
+                if failures == 3 { notice = "The pedal isn't responding properly; values may be out of date." }
+                if failures > 10 { c.close(); return } // reconnects from scratch
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func refreshPanel(_ c: OxClient) async throws {
+        func value(_ k: String) async throws -> Any? { try await c.get(.panel, "\(Self.panel)/\(k)/value") }
+        if let v = try await value("bypassed") as? Bool, v != bypassed { bypassed = v }
+        if let v = try await value("current_cab_selection") as? Int, v != cab { cab = v }
+        if let v = try await value("right_footswitch_mode") as? Int, v != footswitchMode { footswitchMode = v }
+        if let v = try await value("current_rig_index") as? Int, v != rigPosition { rigPosition = v }
+        var slots: [Int] = []
+        for k in ["A", "B", "C", "D"] { slots.append(try await value("rig_\(k)_index") as? Int ?? -1) }
+        if slots != rigSlots { rigSlots = slots }
+        if let a = try await value("current_mic1_selection") as? Int, let b = try await value("current_mic2_selection") as? Int, mics != [a, b] { mics = [a, b] }
+    }
+
+    private func refreshPreset(_ c: OxClient) async throws {
+        let p = try await c.node(.engine, "/devices/" + device).properties
+        let uid = p["preset_uid"] as? String ?? ""
+        if uid != currentPreset { settled() }
+        currentPreset = uid
+        // After renaming, the pedal keeps the old name here until the preset is loaded again.
+        currentPresetName = known[uid]?.title ?? Preset.clean(p["preset_name"] as? String ?? "")
+    }
+
+    // MARK: Changes made by the user
+
+    func setEditing(_ keys: [String], _ on: Bool) {
+        if on { editing.formUnion(keys) } else { editing.subtract(keys); dirty.formUnion(keys); changed(0, "") }
+    }
+
+    /// Writes one value to every linked control. Only the latest value of each is kept while sending.
+    func set(_ keys: [String], _ value: Double) {
+        let v = min(max(value, 0), 1)
+        for k in keys where controls[k] != nil { controls[k]!.normalized = v; outbox[k] = v }
+        edited = true
+        guard !sending else { return }
+        sending = true
+        Task {
+            defer { sending = false }
+            while let c = client, let (key, v) = outbox.first {
+                outbox[key] = nil
+                guard let path = controls[key]?.path else { continue }
+                await attempt { try await c.set(.engine, path + "/normalized_value", v) }
+            }
+        }
+    }
+
+    func choose(_ keys: [String], _ index: Int) {
+        guard let n = keys.first.flatMap({ controls[$0]?.options.count }), n > 1 else { return }
+        set(keys, Double(index) / Double(n - 1))
+    }
+
+    func setFootswitchMode(_ i: Int) { footswitchMode = i; panelSet("right_footswitch_mode", i) }
+    func setBypass(_ on: Bool) { bypassed = on; panelSet("bypassed", on) }
+    func setCab(_ i: Int) { cab = i; edited = true; panelSet("current_cab_selection", i) }
+    func setMic(_ mic: Int, _ i: Int) { mics[mic] = i; edited = true; panelSet("current_mic\(mic + 1)_selection", i) }
+
+    private func panelSet(_ key: String, _ value: Any) {
+        guard let c = client else { return }
+        Task { await attempt { try await c.set(.panel, "\(Self.panel)/\(key)", value) } }
+    }
+
+    func load(_ preset: Preset) {
+        guard let c = client, !preset.id.isEmpty else { return } // choosing the active preset again discards edits
+        let device = device
+        settledAt = .distantFuture // what changes while loading isn't an edit
+        Task {
+            defer { settled() }
+            await attempt {
+                let keepBypass = bypassed
+                try await c.loadPreset(uid: preset.id, device: device)
+                guard keepBypass else { return }
+                // Loading un-mutes the output even in bypass, and re-sending "true" is ignored,
+                // so switch it off and on again.
+                try await Task.sleep(for: .milliseconds(150))
+                try await c.set(.panel, Self.panel + "/bypassed", false)
+                try await c.set(.panel, Self.panel + "/bypassed", true)
+            }
+        }
+    }
+
+    private func settled() { edited = false; settledAt = Date() }
+
+    // MARK: Saving presets
+
+    /// The active preset, if it is one the user can replace, rename or delete.
+    var userPreset: Preset? { banks.first { $0.id == Bank.user }?.presets.first { $0.id == currentPreset } }
+
+    func askSaveAs() { draftName = freeTitle(currentPresetName); prompt = .saveAs }
+    func askRename(_ p: Preset) { draftName = p.title; prompt = .rename(p) }
+
+    private func taken(_ title: String, except uid: String? = nil) -> Bool {
+        banks.flatMap(\.presets).contains { $0.id != uid && $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }
+    }
+    private func freeTitle(_ title: String) -> String {
+        let base = title.isEmpty ? "New Preset" : title
+        return ([base] + (2...99).map { "\(base.prefix(36)) \($0)" }).first { !taken($0) } ?? base
+    }
+    /// Why the typed name can't be used, or nil if it can.
+    var nameProblem: String? {
+        let name = Preset.tidy(draftName)
+        if name.isEmpty { return "Type a name." }
+        if case .rename(let p) = prompt { return taken(name, except: p.id) ? "Another preset already has that name." : nil }
+        return taken(name) ? "Another preset already has that name." : nil
+    }
+
+    func saveAs(_ typed: String) async {
+        let title = Preset.tidy(typed)
+        await write { c in
+            guard !title.isEmpty, !self.taken(title) else { throw OxError.refused("That name can't be used, so nothing was changed.") }
+            try await self.withOutputOpen(c) {
+                try await self.refreshPanel(c) // the name carries the cabinet and microphones
+                _ = try await c.savePresetAs(name: Preset.stored(title, cab: self.cab, mics: self.mics), device: self.device)
+            }
+        }
+    }
+
+    func replace(_ p: Preset) async {
+        await write { c in
+            guard p.id == self.currentPreset else { throw OxError.refused("Another preset was loaded in the meantime, so nothing was saved.") }
+            try await self.withOutputOpen(c) {
+                try await self.refreshPanel(c)
+                try await c.savePreset(uid: p.id, device: self.device)
+            }
+            let name = Preset.stored(p.title, index: self.index(p), cab: self.cab, mics: self.mics)
+            if name != p.rawName { try await c.renamePreset(uid: p.id, name: name); self.known[p.id] = nil }
+        }
+    }
+
+    func rename(_ p: Preset, to typed: String) async {
+        let title = Preset.tidy(typed)
+        guard title != p.title else { return }
+        await write(marksSaved: false) { c in
+            guard !title.isEmpty, !self.taken(title, except: p.id) else { throw OxError.refused("That name can't be used, so nothing was changed.") }
+            let codes = p.rawName.range(of: #"_cab\d+_mic\d+_mic\d+(_\d+)?$"#, options: .regularExpression).map { String(p.rawName[$0]) } ?? ""
+            try await c.renamePreset(uid: p.id, name: "\(self.index(p))_\(title)\(codes)")
+            self.known[p.id] = nil
+        }
+    }
+
+    func delete(_ p: Preset) async {
+        await write(marksSaved: false) { c in
+            try await self.loadPresets(c) // the RIG knob may have been set up elsewhere since
+            guard !self.rigKnob.contains(where: { $0.id == p.id }) else { throw OxError.refused("“\(p.title)” is on the RIG knob. Assign another preset to that position first.") }
+            try await c.deletePreset(uid: p.id)
+            self.known[p.id] = nil
+        }
+    }
+    func isOnKnob(_ p: Preset) -> Bool { rigKnob.contains { $0.id == p.id } }
+
+    // MARK: Assigning rigs
+
+    /// Asks first when it could load a preset over unsaved changes.
+    func askAssign(_ p: Preset, to position: Int) {
+        guard rigKnob.indices.contains(position), rigKnob[position].id != p.id else { return }
+        // In the A / B modes the pedal may reload whichever rig is on, so any position counts.
+        if edited && (position == rigPosition || footswitchMode > 1) { prompt = .assign(p, position) } else { Task { await assign(p, to: position) } }
+    }
+
+    func assign(_ p: Preset, to position: Int) async {
+        await write(marksSaved: false) { c in
+            try await self.loadPresets(c)
+            guard (0..<6).contains(position), self.catalog[p.id] != nil else { throw OxError.refused("“\(p.title)” is no longer on the pedal, so it wasn't assigned.") }
+            try await self.refreshPanel(c)
+            try await c.set(.panel, "\(Self.panel)/rig_uid_\(position + 1)", p.id)
+            try await Task.sleep(for: .milliseconds(500)) // the pedal loads it if that position is in use
+        }
+    }
+
+    /// Chooses which position of the RIG knob rig A, B, C or D uses. It applies from the next press.
+    func setRigSlot(_ slot: Int, _ position: Int) {
+        guard rigSlots.indices.contains(slot), (0..<6).contains(position) else { return }
+        rigSlots[slot] = position
+        panelSet("rig_\(["A", "B", "C", "D"][slot])_index", position)
+    }
+
+    private func index(_ p: Preset) -> String { p.rawName.range(of: #"^\d{6}(?=_)"#, options: .regularExpression).map { String(p.rawName[$0]) } ?? "000000" }
+
+    private func write(marksSaved: Bool = true, _ work: (OxClient) async throws -> Void) async {
+        guard let c = client, !saving else { return }
+        saving = true
+        let wasEdited = edited, active = currentPreset
+        defer { saving = false }
+        for _ in 0..<100 where sending || !outbox.isEmpty { try? await Task.sleep(for: .milliseconds(20)) } // knobs still on their way
+        settledAt = .distantFuture // the brief switch out of bypass isn't an edit
+        var done = false
+        await attempt { try await work(c); done = true }
+        await attempt { try await loadPresets(c); try await refreshPreset(c); try await refreshPanel(c) }
+        settled()
+        if !(done && marksSaved), currentPreset == active { edited = wasEdited }
+    }
+
+    /// Bypass works by muting the outputs, and the mutes are part of what gets saved: a preset saved in
+    /// bypass would load silent. So the pedal is switched on for a moment, and nothing is saved unless it was.
+    private func withOutputOpen(_ c: OxClient, _ work: () async throws -> Void) async throws {
+        guard let mute = controls["MASTER/out/mute"]?.path else { throw OxError.refused("The pedal's output wasn't found, so nothing was saved.") }
+        func open() async throws -> Bool { try await c.node(.engine, mute).properties["normalized_value"] as? Double == 0 }
+        let wasBypassed = try await c.get(.panel, Self.panel + "/bypassed/value") as? Bool ?? bypassed
+        var failure: Error?
+        do {
+            if wasBypassed { try await c.set(.panel, Self.panel + "/bypassed", false) }
+            var ready = false
+            for _ in 0..<30 where !ready { ready = try await open(); if !ready { try await Task.sleep(for: .milliseconds(30)) } }
+            guard ready else { throw OxError.refused("The pedal's output stayed muted, so nothing was saved.") }
+            if wasBypassed { try await Task.sleep(for: .milliseconds(200)) } // the other channels follow the output
+            try await work()
+        } catch { failure = error }
+        if wasBypassed { try await c.set(.panel, Self.panel + "/bypassed", true) }
+        if let failure { throw failure }
+    }
+
+    private func attempt(_ work: () async throws -> Void) async {
+        do { try await work() } catch {
+            notice = error.localizedDescription
+            panelDirty = true; dirty.formUnion(controls.keys); changed(0, "") // show what the pedal really has
+        }
+    }
+}
+
+// MARK: Developer self-test
+
+extension OxModel {
+    /// Drives the pedal through the same calls the interface uses, then puts everything back.
+    func selfTest() async -> [String] {
+        func settle(_ ms: Int = 250) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func until(_ ok: () -> Bool) async -> Bool {
+            for _ in 0..<40 { if ok() { await settle(); return ok() }; await settle(50) }
+            return false
+        }
+        var log: [String] = []
+        func check(_ what: String, _ ok: Bool) { log.append((ok ? "OK   " : "FAIL ") + what) }
+        let before = controls, preset0 = currentPreset, bypass0 = bypassed, shown0 = notices.count
+        let mix = "MASTER/effect_3/mix"
+        let v = before[mix]?.normalized ?? 0, target = v < 0.5 ? v + 0.05 : v - 0.05, text0 = before[mix]?.text
+        setEditing([mix], true); for i in 1...20 { set([mix], v + (target - v) * Double(i) / 20) }; setEditing([mix], false)
+        check("slider follows", await until { abs((controls[mix]?.normalized ?? -1) - target) < 0.002 && controls[mix]?.text != text0 })
+        let room = ["AUX 3/effect_0/room_mic", "AUX 4/effect_0/room_mic"], r = ((controls[room[0]]?.index ?? 0) + 1) % 6
+        choose(room, r)
+        check("room mic on both channels", await until { room.allSatisfy { controls[$0]?.index == r } })
+        let m = (mics[1] + 1) % 6; setMic(1, m)
+        check("mic 2: panel and effect agree", await until { mics[1] == m && controls["AUX 2/effect_0/mic"]?.index == m })
+        let k = (cab + 1) % 22; setCab(k)
+        check("cab reaches all four channels", await until { cab == k && ["AUX 1/effect_0/cab", "AUX 2/effect_0/cab", "AUX 3/effect_0/cabinet", "AUX 4/effect_0/cabinet"].allSatisfy { controls[$0]?.index == k } })
+        let feet = footswitchMode, other = feet == 3 ? 1 : 3
+        func pedalMode() async -> Int? { try? await client?.get(.panel, Self.panel + "/right_footswitch_mode/value") as? Int }
+        setFootswitchMode(other); await settle(700); let changed = await pedalMode()
+        setFootswitchMode(feet); await settle(700); let back = await pedalMode()
+        check("footswitch mode \(feet) -> \(other) -> \(feet)", changed == other && back == feet && footswitchMode == feet)
+        let all = banks.flatMap(\.presets), muted = { self.controls["MASTER/out/mute"]?.isOn }
+        if let other = all.first(where: { $0.id != preset0 }) {
+            load(other)
+            check("load preset \(other.title)", await until { currentPreset == other.id && currentPresetName == other.title })
+        }
+        setBypass(false); check("bypass off opens the output", await until { !bypassed && muted() == false })
+        setBypass(true); check("bypass on mutes the output", await until { bypassed && muted() == true })
+        await saveTest(check)
+        await assignTest(check)
+        if let p = all.first(where: { $0.id == preset0 }) { load(p); await settle(600) }
+        check("loading in bypass stays muted", await until { currentPreset == preset0 && bypassed && muted() == true })
+        setBypass(bypass0); await settle(400)
+        // Judge by the pedal itself, not by this window's copy.
+        var left: [String] = []
+        for pass in 0..<4 { // some values settle a moment after others are written
+            left = []
+            for (key, was) in before {
+                guard let c = client, let now = try? await c.node(.engine, was.path).properties["normalized_value"] as? Double, abs(now - was.normalized) < 1e-4 else { left.append(key); continue }
+            }
+            if left.isEmpty { break }
+            if pass < 3 { log.append("     restoring \(left.count): \(left.prefix(3))"); left.forEach { set([$0], before[$0]!.normalized) }; await settle(500) }
+        }
+        check("everything restored on the pedal \(left.prefix(4))", left.isEmpty && currentPreset == preset0 && bypassed == bypass0)
+        check("window matches the pedal", before.allSatisfy { abs((controls[$0.key]?.normalized ?? -1) - $0.value.normalized) < 1e-4 })
+        // The three refusals this test asks for are expected; any other warning is a failure, even if it went away.
+        let wanted = ["That name can't be used", "Command blocked for safety: factory preset", "is no longer on the pedal"]
+        let surprises = notices.dropFirst(shown0).filter { n in !wanted.contains { n.contains($0) } }
+        check("no unexpected warning (\(notices.count - shown0) shown)", surprises.isEmpty)
+        surprises.forEach { log.append("     warning: \($0)") }
+        notices.dropFirst(shown0).filter { !surprises.contains($0) }.forEach { log.append("     expected warning: \($0)") }
+        if Self.tracing { log.append("     foreign \(client?.foreignFrames ?? 0) damaged \(client?.damagedFrames ?? 0) events by port: \(eventTally.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })") }
+        return log
+    }
+
+    /// Assigns other presets to every position and every footswitch rig, then puts them back.
+    private func assignTest(_ check: (String, Bool) -> Void) async {
+        func stored() async -> [String] {
+            var a: [String] = []
+            for i in 1...6 { a.append((try? await client?.get(.panel, "\(Self.panel)/rig_uid_\(i)/value") as? String) ?? "?") }
+            for k in ["A", "B", "C", "D"] { a.append(String((try? await client?.get(.panel, "\(Self.panel)/rig_\(k)_index/value") as? Int) ?? -1)) }
+            return a
+        }
+        func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        let knob0 = rigKnob, slots0 = rigSlots, was = await stored(), here = rigPosition, bypass0 = bypassed
+        guard knob0.count == 6, !knob0.contains(where: { $0.id.isEmpty }), slots0.count == 4 else { return check("six rigs to test with", false) }
+        for i in 0..<6 { await assign(knob0[(i + 1) % 6], to: i) }
+        check("six positions assigned", await stored().prefix(6).elementsEqual((0..<6).map { knob0[($0 + 1) % 6].id }) && rigKnob == (0..<6).map { knob0[($0 + 1) % 6] })
+        check("the position in use is loaded at once", currentPreset == knob0[(here + 1) % 6].id)
+        check("still in bypass and silent", bypassed == bypass0 && (!bypass0 || controls["MASTER/out/mute"]?.isOn == true))
+        await assign(knob0[0], to: 1); check("one preset on two positions", rigKnob[1] == rigKnob[5] && banks[0].presets.count == 6)
+        for i in 0..<4 { setRigSlot(i, (slots0[i] + 1) % 6) }; await pause(500)
+        check("rigs A to D assigned", await stored().suffix(4).elementsEqual(slots0.map { String(($0 + 1) % 6) }))
+        await assign(Preset(uid: String(repeating: "0", count: 32), rawName: "Nothing"), to: 0)
+        check("a preset that doesn't exist is refused", notice != nil && rigKnob[0] == knob0[1]); notice = nil
+        // The pedal announces changes to every client but the one that wrote, so the announcement is played here.
+        if let c = client { _ = try? await c.set(.panel, Self.panel + "/rig_uid_1", knob0[0].id) }
+        changed(Service.panel.rawValue, Self.panel + "/rig_uid_1")
+        let start = Date(); while rigKnob[0] != knob0[0], Date().timeIntervalSince(start) < 4 { await pause(20) }
+        let took = Date().timeIntervalSince(start); await pause(500)
+        check("changes made elsewhere show up (\(String(format: "%.2f", took)) s)", took < 4 && rigKnob[0] == knob0[0])
+        // Rigs A to D first: the pedal only looks at them again when a position changes.
+        for i in 0..<4 { setRigSlot(i, slots0[i]) }; await pause(500); for i in 0..<6 { await assign(knob0[i], to: i) }
+        check("assignments restored", await stored() == was && rigKnob == knob0 && rigSlots == slots0)
+    }
+
+    /// Saves, replaces, renames and deletes a preset of its own; every other preset must stay as it was.
+    private func saveTest(_ check: (String, Bool) -> Void) async {
+        func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func mine(_ t: String) -> Preset? { banks.first { $0.id == Bank.user }?.presets.first { $0.title == t } }
+        let keep = ProcessInfo.processInfo.environment["OX_KEEP"] != nil
+        let others = Set(banks.flatMap(\.presets)), mix = "MASTER/effect_3/mix", first = "Self Test Ñ 1", second = "Self Test 2"
+        guard mine(first) == nil, mine(second) == nil else { return check("no preset left from an earlier test", false) }
+        await saveAs("  " + first + " ")
+        guard let p = mine(first) else { return check("save as new (\(notice ?? "-"))", false) }
+        check("save as new", currentPreset == p.id && currentPresetName == first && userPreset == p)
+        check("still in bypass", bypassed); await pause(1800)
+        check("saved means not edited; bypass kept", !edited && bypassed)
+        await saveAs(first.lowercased()); check("a taken name is refused", mine(first.lowercased()) == nil && notice != nil); notice = nil
+        let level = (controls[mix]?.normalized ?? 0) < 0.5 ? 0.75 : 0.25
+        set([mix], level); setCab((cab + 1) % 22); await pause(700)
+        let newCab = cab; check("changes are noticed", edited)
+        await replace(p)
+        check("replace, and the name follows the cabinet", !edited && notice == nil && mine(first)?.rawName.contains("_cab\(newCab)_") == true)
+        await rename(p, to: second); check("rename", mine(second)?.id == p.id && mine(first) == nil && currentPresetName == second)
+        if let other = others.first(where: { !$0.isUser }) { load(other); await pause(2500); check("another preset is active, not edited", currentPreset == other.id && !edited) }
+        setBypass(false); await pause(500)
+        if let q = mine(second) { load(q); await pause(900) }
+        check("saved sound comes back, not silent", currentPreset == p.id && abs((controls[mix]?.normalized ?? -1) - level) < 0.002 && cab == newCab && controls["MASTER/out/mute"]?.isOn == false)
+        setBypass(true); await pause(400)
+        if let q = others.first(where: { !$0.isUser }) { await delete(q); check("a factory preset can't be deleted", notice != nil); notice = nil }
+        if !keep { await delete(p); check("delete", mine(second) == nil && notice == nil) }
+        check("all other presets untouched", others.isSubset(of: Set(banks.flatMap(\.presets))))
+    }
+}
