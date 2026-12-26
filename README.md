@@ -54,18 +54,6 @@ Only one app can use the pedal at a time, so quit UA Connect first if it's conne
 - **Errors:** the pedal sometimes answers `device.database_error`. The app tries again where that is safe. Every warning
   is written to `~/Library/Logs/OX Stomp.log`.
 
-## Artwork
-
-The knobs and graphs are drawn in code. The cabinets, amplifiers and microphones are original 3D models
-(`art/scene.metal`), inspired by real equipment and without logos. No Universal Audio artwork is used. To render them
-again (it takes a few minutes of GPU time):
-
-```bash
-swiftc -O "$PWD/art/render.swift" -o /tmp/render && /tmp/render art/images 350
-```
-
-The screenshots show another set of pictures, which isn't in this repository. A copy built from here draws the
-cabinets and microphones described above.
 
 ## For developers
 
