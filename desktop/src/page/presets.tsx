@@ -36,7 +36,8 @@ export function PresetList() {
 
 function Row({ preset, number }: { preset: Preset, number?: number }) {
   const active = !!preset.id && preset.id === pedal!.currentPreset
-  return <button class={`preset${active ? ' active' : ''}`} aria-current={active || undefined} disabled={!preset.id} title={preset.title} onClick={() => call('load', preset.id)}>
+  return <button class={`preset${active ? ' active' : ''}`} aria-current={active || undefined} disabled={!preset.id} title={preset.title} onClick={() => call('load', preset.id)}
+    onContextMenu={e => { e.preventDefault(); if (!pedal!.saving) show({ menu: { preset, x: e.clientX, y: e.clientY } }) }}>
     {number && <b>{number}</b>}<span>{preset.title}</span>{active && !number && <Lamp on size={7} />}
   </button>
 }

@@ -1,5 +1,6 @@
 import type { Control } from '../app/controls.ts'
 import type { State } from '../app/model.ts'
+import type { OpenMenu, Prompt } from './saving.tsx'
 import { patched, type Action, type Bridge } from '../bridge.ts'
 
 declare global { interface Window { ox: Bridge } }
@@ -14,7 +15,7 @@ export const equalizers = {
 export type EQTarget = keyof typeof equalizers
 
 /** What belongs to the window and not to the pedal. */
-interface Look { tab: Tab, eqTarget: EQTarget, search: string, showsPresets: boolean }
+interface Look { tab: Tab, eqTarget: EQTarget, search: string, showsPresets: boolean, prompt?: Prompt, menu?: OpenMenu }
 
 /** The pedal, as the main process tells it. Undefined until the first message. */
 export let pedal: State | undefined
@@ -23,7 +24,11 @@ export let look: Look = { tab: 'cab', eqTarget: 'master', search: '', showsPrese
 let changed = () => {}
 export function start(draw: () => void) {
   changed = draw
-  window.ox.listen(p => { pedal = patched(pedal, p); changed() })
+  window.ox.listen(p => { 
+    pedal = patched(pedal, p)
+    if (pedal.status !== 'connected') look = { ...look, prompt: undefined, menu: undefined } // the question may no longer make sense
+    changed()
+  })
 }
 export function show(patch: Partial<Look>) {
   look = { ...look, ...patch }

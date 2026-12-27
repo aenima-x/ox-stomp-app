@@ -46,6 +46,11 @@ export const knobBank = 'RIG Knob', userBank = 'Your Presets'
 
 export const makePreset = (id: string, rawName: string, isUser = false): Preset => ({ id, title: cleanName(rawName), rawName, isUser })
 
+/** The active preset, if it is one the user can replace, rename or delete. */
+export const activeUserPreset = (s: { banks: Bank[], currentPreset: string }) => s.banks.find(b => b.id === userBank)?.presets.find(p => p.id === s.currentPreset)
+/** Whether assigning could load a preset over unsaved changes. In the A / B modes the pedal may reload whichever rig is on, so any position counts. */
+export const assignLosesEdits = (s: { edited: boolean, rigPosition: number, footswitchMode: number }, position: number) => s.edited && (position === s.rigPosition || s.footswitchMode > 1)
+
 const codes = /_cab\d+_mic\d+_mic\d+(_\d+)?$/
 /** "000000_4x12 Green Punch 1_cab20_mic5_mic4" -> "4x12 Green Punch 1" */
 export const cleanName = (raw: string) => raw.replace(/^\d{6}_/, '').replace(codes, '')

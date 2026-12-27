@@ -31,15 +31,16 @@ export class RecordedPedal extends FakePedal {
     const active = String(nodes[this.device]!.preset_uid), all = [...this.children.get(folder.slice(0, -1)) ?? []].filter(id => id !== active)
     this.panel = { bypassed: false, right_footswitch_mode: 5, current_rig_index: 0, rig_A_index: 3, rig_B_index: 1, rig_C_index: 2, rig_D_index: 3 }
     ;[active, ...all].slice(0, 6).forEach((id, i) => { this.panel[`rig_uid_${i + 1}`] = id })
+    this.put(this.pathOf('MASTER', 'mute', 'outputs/main'), 0) // it was recorded in bypass
     for (const [name, [first]] of Object.entries(followers)) {
       const c = this.control(...first!), n = (c?.string_values as string[] | undefined)?.length ?? 1
       this.panel[name] = Math.round(Number(c?.normalized_value ?? 0) * (n - 1))
     }
   }
 
-  private pathOf(channel: string, control: string) {
+  private pathOf(channel: string, control: string, slot = 'effects/effect_0') {
     const base = Object.keys(this.nodes).find(p => p.startsWith(this.device + '/buses/') && p.split('/').length === 5 && this.nodes[p]!.name === channel)
-    return `${base}/effects/effect_0/controls/${control}`
+    return `${base}/${slot}/controls/${control}`
   }
   private control(channel: string, control: string): Node | undefined { return this.nodes[this.pathOf(channel, control)] }
 
@@ -59,6 +60,10 @@ export class RecordedPedal extends FakePedal {
     this.put(path, value)
   }
 
+  private made = 0
+  /** Only the name changes: the recording doesn't have the sound of each preset. */
+  private load(id: string) { Object.assign(this.nodes[this.device]!, { preset_uid: id, preset_name: this.nodes[folder + id]?.preset_name }) }
+
   protected override answer(action: number, port: number, path: string, body: unknown): unknown {
     if (action === Action.get) {
       if (port === Service.system) return 'demo'
@@ -70,14 +75,27 @@ export class RecordedPedal extends FakePedal {
     else if (action === Action.set) {
       const name = path.slice(panel.length + 1)
       this.panel[name] = body
+      if (name === 'bypassed') this.put(this.pathOf('MASTER', 'mute', 'outputs/main'), body ? 1 : 0)
+      const current = `rig_uid_${Number(this.panel.current_rig_index) + 1}`
+      if (name === current || (name === 'right_footswitch_mode' && Number(body) > 1)) { this.load(String(this.panel[current])); news.push(this.device + '/preset_uid') }
       for (const [channel, control] of followers[name] ?? []) {
         const p = this.pathOf(channel, control), n = (this.nodes[p]?.string_values as string[] | undefined)?.length ?? 2
         this.put(p, Number(body) / (n - 1)); news.push(p)
       }
-    } else if (action === Action.post && path === presets + '/load') {
-      const id = String((body as Node).preset_uid)
-      Object.assign(this.nodes[this.device]!, { preset_uid: id, preset_name: this.nodes[folder + id]?.preset_name })
-      news.push(this.device + '/preset_uid')
+    } else if (action === Action.post) {
+      const { preset_uid, uid = preset_uid, name } = body as Record<string, string>, all = this.children.get(folder.slice(0, -1))!
+      switch (path.slice(presets.length + 1)) {
+        case 'load': this.load(uid!); news.push(this.device + '/preset_uid'); break
+        case 'save_as': {
+          const id = (++this.made).toString(16).padStart(32, 'b')
+          this.nodes[folder + id] = { type: 'preset', preset_name: name, factory: false }
+          all.add(id)
+          this.load(id)
+          return { uid: id }
+        }
+        case 'rename': this.nodes[folder + uid]!.preset_name = name; break
+        case 'delete': delete this.nodes[folder + uid]; all.delete(uid!)
+      }
     }
     const client = this.client
     setTimeout(() => { for (const p of news) this.send(client, { pathID: this.number(Service.engine, p), json: '0' }) }, 5)

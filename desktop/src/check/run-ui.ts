@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import electron from 'electron'
 
-const parts = process.argv.length > 2 ? process.argv.slice(2) : ['console', 'eq', 'rack', 'sizes']
+const parts = process.argv.length > 2 ? process.argv.slice(2) : ['console', 'eq', 'rack', 'presets', 'assign', 'sizes']
 mkdirSync('out/shots', { recursive: true })
 const results = await Promise.all(parts.map(part => new Promise<boolean>(done => {
   const p = spawn(electron as unknown as string, ['.'], { env: { ...process.env, OX_DEMO: '../research/nodes.json', OX_SNAPSHOT: 'out/shots', OX_PART: part } })

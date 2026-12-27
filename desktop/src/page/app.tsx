@@ -7,6 +7,7 @@ import './style.css'
 import './materials.ts'
 import { Component, render } from 'preact'
 import { useEffect } from 'preact/hooks'
+import { AssignPage } from './assign.tsx'
 import { CabPage, CabinetScene } from './cab.tsx'
 import { useSize } from './canvas.tsx'
 import { Desk, deskHeight } from './desk.tsx'
@@ -14,6 +15,7 @@ import { EQPage } from './eq.tsx'
 import { Lamp, Logo } from './parts.tsx'
 import { PresetList, PresetToggle } from './presets.tsx'
 import { CompPage, DelayPage, ReverbPage } from './rack.tsx'
+import { PresetMenu, PromptSheet, SaveBar } from './saving.tsx'
 import { call, look, pedal, show, start, tabs, type Tab } from './store.ts'
 
 /** What the interface needs, with and without the presets. In a smaller window everything is made smaller. */
@@ -33,6 +35,7 @@ function Header() {
         <h1>{p.currentPresetName || 'No Preset'}</h1>
         <p><Lamp on size={6} /> OX Stomp connected · firmware {p.firmware}</p>
       </div>
+      <SaveBar />
     </div>
     {p.notice && <div class="notice" role="alert"><span>{p.notice}</span><button onClick={() => call('dismissNotice')}>Dismiss</button></div>}
     <div class="tabs" role="tablist">
@@ -41,13 +44,13 @@ function Header() {
   </header>
 }
 
-const pages: Partial<Record<Tab, () => preact.JSX.Element>> = { cab: () => <CabPage />, eq: () => <EQPage key={look.eqTarget} />, comp: () => <CompPage />, delay: () => <DelayPage />, reverb: () => <ReverbPage /> }
+const pages: Record<Tab, () => preact.JSX.Element> = { cab: () => <CabPage />, eq: () => <EQPage key={look.eqTarget} />, comp: () => <CompPage />, delay: () => <DelayPage />, reverb: () => <ReverbPage />, pedal: () => <AssignPage /> }
 
 function Workspace() {
   const [ref, size] = useSize<HTMLDivElement>()
   return <div class="workspace" ref={ref}>
     {size.height > 0 && <>
-      <main class="editor">{pages[look.tab]?.() ?? <p class="missing">{tabs[look.tab]} isn't in this version yet.</p>}</main>
+      <main class="editor">{pages[look.tab]()}</main>
       <Desk height={deskHeight(size)} />
     </>}
   </div>
@@ -63,7 +66,7 @@ function Waiting({ title, detail, busy }: { title: string, detail: string, busy:
 
 function Content() {
   switch (pedal?.status) {
-    case 'connected': return <div class="window">{look.showsPresets && <PresetList />}<div class="column"><Header /><Workspace /></div></div>
+    case 'connected': return <div class="window">{look.showsPresets && <PresetList />}<div class="column"><Header /><Workspace /></div>{look.menu && <PresetMenu menu={look.menu} />}{look.prompt && <PromptSheet prompt={look.prompt} />}</div>
     case 'loading': return <Waiting title="Reading the pedal…" detail="This takes a few seconds." busy />
     case 'failed': return <Waiting title="Couldn't Connect" detail={`${pedal.problem} Retrying…`} busy={false} />
     default: return <Waiting title="Connect your OX Stomp" detail="Power it on and connect it to your computer with a USB-C data cable." busy />

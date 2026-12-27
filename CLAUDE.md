@@ -70,7 +70,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 ## Windows and Linux (`desktop/`)
 
-A second app in Electron and TypeScript, in progress; the Mac app stays as it is. So far it has the protocol, the model, the window with the console and the preset list (loading and searching only), and every page but Assign. Saving presets is missing too.
+A second app in Electron and TypeScript, in progress; the Mac app stays as it is. It does everything the Mac app does; the installers are missing, and it hasn't been tried on Windows.
 
 ```bash
 cd desktop && npm install
@@ -79,7 +79,7 @@ npm run check          # offline checks, against a simulated pedal (src/check/fa
 npm run check:model    # the model's self-test against a simulated pedal (src/check/simulated.ts)
 npm run check:pedal    # reads a real pedal, writes nothing
 npm run selftest       # drives a real pedal through the model and restores it; add parts (controls, delay, depth, presets, rigs) or `read`
-npm run check:ui       # uses the page with mouse events and recorded data (research/nodes.json); pictures in out/shots; add parts (console, eq, rack, sizes)
+npm run check:ui       # uses the page with mouse events and recorded data (research/nodes.json); pictures in out/shots; add parts (console, eq, rack, presets, assign, sizes)
 npm start              # the app; OX_DEMO=../research/nodes.json shows recorded data instead of a pedal
 ```
 
@@ -88,6 +88,7 @@ npm start              # the app; OX_DEMO=../research/nodes.json shows recorded 
 - Unlike the Mac app, the model reads back every control it writes, so that its text is never stale.
 - `src/page` is the interface, in Preact 10 (11 no longer adds `px` to numbers in styles). The model is in the main process: `src/bridge.ts` lists the only methods the page may call, and sends it only what changed. The page is served from `ox://app/`, because `file://` can't be used in CSS masks.
 - `src/app/eq.ts` is `EQBand` and the graph's arithmetic; change it together with `EQGraph.swift`.
+- Questions are asked by the page (`saving.tsx`) before it calls the model, which never asks. Unlike the Mac app, it also asks before changing the footswitch mode over unsaved edits. Return alone never replaces or deletes.
 - The console is laid out at 942 x 337, and the rack at 828 x 368, and enlarged with CSS `zoom`, so their lengths need no scale factor; canvases get it from `Scale` to stay sharp. In a window smaller than `needed` (app.tsx) the whole page is made smaller, so that it fits in a 768-line screen.
 - Fine steps use Shift, since many Linux desktops take Alt + drag to move the window.
 - The pictures come from `art/images`; the build copies them. Fonts are bundled, in place of Apple's.

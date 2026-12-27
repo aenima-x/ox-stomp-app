@@ -2,7 +2,7 @@ import { OxClient, type Port } from '../kit/client.ts'
 import { OxError } from '../kit/errors.ts'
 import { isRecord } from '../kit/message.ts'
 import { presets as presetRoot } from '../kit/policy.ts'
-import { codesOf, cleanName, indexOf, isOn, isTaken, knobBank, makePreset, numberOf, readControl, storedName, tidyName, userBank, type Bank, type Control, type Preset } from './controls.ts'
+import { activeUserPreset, assignLosesEdits, codesOf, cleanName, indexOf, isOn, isTaken, knobBank, makePreset, numberOf, readControl, storedName, tidyName, userBank, type Bank, type Control, type Preset } from './controls.ts'
 
 export interface State {
   status: 'searching' | 'loading' | 'connected' | 'failed'
@@ -417,7 +417,7 @@ export class Model {
   // Saving presets
 
   /** The active preset, if it is one the user can replace, rename or delete. */
-  get userPreset(): Preset | undefined { return this.state.banks.find(b => b.id === userBank)?.presets.find(p => p.id === this.state.currentPreset) }
+  get userPreset(): Preset | undefined { return activeUserPreset(this.state) }
   /** The preset as it is now: the one the interface asked about may have been renamed since. */
   private current(id: string): Preset {
     const p = this.catalog.get(id)
@@ -469,8 +469,7 @@ export class Model {
 
   // Assigning rigs
 
-  /** Whether assigning could load a preset over unsaved changes. In the A / B modes the pedal may reload whichever rig is on, so any position counts. */
-  assignNeedsAsking(position: number) { return this.state.edited && (position === this.state.rigPosition || this.state.footswitchMode > 1) }
+  assignNeedsAsking(position: number) { return assignLosesEdits(this.state, position) }
 
   async assign(id: string, position: number): Promise<void> {
     await this.write(false, async c => {

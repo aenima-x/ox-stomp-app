@@ -1,7 +1,7 @@
 import type { BrowserWindow, KeyboardInputEvent } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { indexOf, isOn } from '../app/controls.ts'
+import { indexOf, isOn, userBank } from '../app/controls.ts'
 import { bandNames, bands, freqAt, freqPosition, gainAt, gainPosition, graph, type Band } from '../app/eq.ts'
 import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '../app/model.ts'
 
@@ -9,11 +9,12 @@ import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '.
 export async function checkPage(window: BrowserWindow, model: Model, folder: string, part?: string): Promise<boolean> {
   const web = window.webContents, s = () => model.state, at = (key: string) => s().controls[key]?.normalized ?? -1
   let ok = true
-  const parts: Record<string, () => Promise<void>> = { console: console_, eq: equalizer, rack, sizes }
+  const parts: Record<string, () => Promise<void>> = { console: console_, eq: equalizer, rack, presets, assign, sizes }
   const open = async (tab: string) => { await run(`[...document.querySelectorAll('[role=tab]')].find(e => e.textContent === ${JSON.stringify(tab)}).click()`); await sleep(150) }
   const check = (what: string, good: boolean) => { console.log((good ? 'OK   ' : 'FAIL ') + what); ok &&= good }
   const run = <T>(code: string) => web.executeJavaScript(code) as Promise<T>
-  const picture = async (name: string) => { await sleep(350); await writeFile(join(folder, name + '.png'), (await web.capturePage(undefined, { stayHidden: true })).toPNG()) }
+  // The first capture of a hidden window can be an old frame, but it makes it draw a new one.
+  const picture = async (name: string) => { await sleep(250); await web.capturePage(undefined, { stayHidden: true }); await sleep(100); await writeFile(join(folder, name + '.png'), (await web.capturePage(undefined, { stayHidden: true })).toPNG()) }
   const place = async (name: string, selector = '*') => {
     const p = await run<[number, number] | null>(`(() => { const e = [...document.querySelectorAll('${selector}[aria-label]')].find(e => e.ariaLabel === ${JSON.stringify(name)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
     if (!p) check(`there is a “${name}”`, false)
@@ -35,7 +36,7 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
   await sleep(700) // fonts and pictures
   check(`the page shows “${s().currentPresetName}”`, await run<string>(`document.querySelector('h1').textContent`) === s().currentPresetName)
   if (part) await parts[part]!()
-  else for (const tab of ['Cab & Mics', 'EQ', 'Compressor', 'Delay', 'Reverb']) { await open(tab); await picture('look-' + tab.split(' ')[0]!.toLowerCase()) }
+  else for (const tab of ['Cab & Mics', 'EQ', 'Compressor', 'Delay', 'Reverb', 'Assign']) { await open(tab); await picture('look-' + tab.split(' ')[0]!.toLowerCase()) }
   check('no warnings', !model.notices.length)
   return ok
 
@@ -93,14 +94,16 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     const wanted = Math.min(1, w / 1100, h / 806)
     for (let i = 0; i < 40 && Math.abs(web.getZoomFactor() - wanted) > 0.01; i++) await sleep(50)
     await sleep(150)
-    for (const tab of ['Cab & Mics', 'EQ', 'Compressor', 'Delay', 'Reverb']) {
-      await open(tab)
+    for (const tab of ['Cab & Mics', 'EQ', 'Compressor', 'Delay', 'Reverb', 'Assign', 'Assign, four rigs']) {
+      if (tab.includes('four')) { model.setFootswitchMode(2); await sleep(150) } else await open(tab)
+      if (tab.includes('four') && w === 1100) await picture('assign-four')
       if (w === 1920 || (w === 900 && tab === 'Delay')) await picture(`window-${w}-${tab.split(' ')[0]!.toLowerCase()}`)
       const cut = await run<string[]>(`[...document.querySelectorAll('button, [role=slider], select, .tape, .print, .reading, .knob-label')].filter(e => !e.closest('.banks')).filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) }).map(e => e.ariaLabel || e.textContent)`)
       const scrolls = await run<boolean>(`(() => { const e = document.querySelector('.editor'); return e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 })()`)
       // Lettering and buttons may not run into each other either.
-      const mixed = await run<string[]>(`(() => { const all = [...document.querySelectorAll('.editor :is(.knob-label, .print, .reading, .rack-button, .lamp-key, .key, .glass, .screw, h2, h3)')].map(e => { const r = document.createRange(); r.selectNodeContents(e); const b = e.matches('button, .glass, .screw') ? e.getBoundingClientRect() : r.getBoundingClientRect(); return { e, b } }); const out = []; for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i].b, c = all[j].b; if (Math.min(a.right, c.right) - Math.max(a.left, c.left) > 0.5 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 2 && !all[i].e.contains(all[j].e)) out.push((all[i].e.textContent || all[i].e.className) + ' / ' + (all[j].e.textContent || all[j].e.className)) } return out })()`)
+      const mixed = await run<string[]>(`(() => { const all = [...document.querySelectorAll('.editor :is(.knob-label, .print, .reading, .rack-button, .lamp-key, .key, .glass, .screw, .slot, .side canvas, .side p, .mode-detail, .mode-note, h2, h3)')].map(e => { const r = document.createRange(); r.selectNodeContents(e); const b = e.matches('button, canvas, .glass, .screw, .slot') ? e.getBoundingClientRect() : r.getBoundingClientRect(); return { e, b } }); const out = []; for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i].b, c = all[j].b; if (Math.min(a.right, c.right) - Math.max(a.left, c.left) > 0.5 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 2 && !all[i].e.contains(all[j].e)) out.push((all[i].e.textContent || all[i].e.className) + ' / ' + (all[j].e.textContent || all[j].e.className)) } return out })()`)
       check(`${tab} fits in ${w} x ${h}, at ${Math.round(web.getZoomFactor() * 100)} % ${cut} ${mixed}`, !cut.length && !scrolls && !mixed.length)
+      if (tab.includes('four')) model.setFootswitchMode(5)
     }
   }
   }
@@ -167,5 +170,78 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     const width = () => run<number>(`document.querySelector('.digits').getBoundingClientRect().width`), was = await width()
     await pretend('1.16 s', '620 ms', 'seconds'); check('the displays keep their size', Math.abs(await width() - was) < 1)
     await pretend('1/8 D', '74.3 ms', 'notes')
+  }
+
+  // What the question on screen says, or null. Buttons are clicked where they are, by their text.
+  async function question() { return run<string | null>(`document.querySelector('dialog[open] h2')?.textContent ?? null`) }
+  async function press(text: string, within = 'body') {
+    const p = await run<[number, number] | null>(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(within + ' button')})].find(e => e.textContent.replace('✓', '') === ${JSON.stringify(text)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    if (!p) { check(`there is a button “${text}” in ${within}`, false); return }
+    const at = p.map(v => Math.round(v * web.getZoomFactor())) as [number, number]
+    await mouse('mouseMove', at); await mouse('mouseDown', at); await mouse('mouseUp', at); await sleep(120)
+  }
+  async function key(keyCode: string, modifiers: KeyboardInputEvent['modifiers'] = []) { for (const type of ['keyDown', ...keyCode === 'Return' ? ['char'] : [], 'keyUp'] as ('keyDown' | 'char' | 'keyUp')[]) web.sendInputEvent({ type, keyCode, modifiers }); await sleep(120) }
+  async function type(text: string) { await run(`document.querySelector('dialog input').select()`); await web.insertText(text); await sleep(80) }
+  async function saved() { await sleep(100); for (let i = 0; i < 100 && s().saving; i++) await sleep(50); await sleep(100) }
+  async function menuOf(title: string) {
+    const p = await run<[number, number] | null>(`(() => { const e = [...document.querySelectorAll('.banks section')].filter(e => e.querySelector('h3').textContent !== 'RIG Knob').flatMap(e => [...e.querySelectorAll('.preset')]).find(e => e.title === ${JSON.stringify(title)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2] })()`)
+    if (!p) { check(`“${title}” is in the list`, false); return }
+    const [x, y] = p.map(v => Math.round(v * web.getZoomFactor())) as [number, number]
+    for (const type of ['mouseDown', 'mouseUp'] as const) web.sendInputEvent({ type, x, y, button: 'right', clickCount: 1 })
+    await sleep(150)
+  }
+
+  async function presets() {
+    web.focus()
+    const command = process.platform === 'darwin' ? 'meta' : 'control', mine = () => s().banks.find(b => b.id === userBank)!.presets, titles = () => mine().map(p => p.title), first = s().currentPresetName, before = titles().length
+    await press('Save As…'); check('Save As asks for a name', await question() === 'Save as New Preset')
+    check('with a free name to start from', await run<string>(`document.querySelector('dialog input').value`) === first + ' 2')
+    await type(first); await picture('save-as-taken')
+    check('a taken name is refused', await run<boolean>(`document.querySelector('dialog [type=submit]').disabled && /already has/.test(document.querySelector('.problem').textContent)`))
+    await key('Return'); check('and Return doesn’t get around it', await question() !== null && titles().length === before)
+    await key('Escape'); check('Escape leaves without saving', await question() === null && titles().length === before)
+    await key('S', [command, 'shift']); check('the shortcut of Save As', await question() === 'Save as New Preset')
+    await type('Mouse Test'); await key('Return'); await saved()
+    check('Return saves it, and it becomes the active one', await question() === null && titles().includes('Mouse Test') && s().currentPresetName === 'Mouse Test' && !s().edited)
+    check('the page shows it', await run<string>(`document.querySelector('h1').textContent`) === 'Mouse Test')
+
+    await drag('Mic 1 pan', 0, 19); check('a change lights Save', s().edited && await run<boolean>(`document.querySelector('.save.lit').textContent === 'Save'`)); await picture('edited')
+    await key('S', [command]); check('the shortcut of Save asks before replacing', await question() === 'Replace “Mouse Test”?'); await picture('replace')
+    await key('Return'); check('Return alone doesn’t replace', s().edited && await question() === null)
+    await press('Save'); await press('Replace', 'dialog'); await saved(); check('Replace saves it', !s().edited && titles().length === before + 1)
+
+    await menuOf('Mouse Test'); await picture('menu'); await press('Rename…', '.menu'); check('Rename asks, with its name', await run<string>(`document.querySelector('dialog input').value`) === 'Mouse Test')
+    await type('Renamed Test'); await press('Rename', 'dialog'); await saved(); check('Rename', titles().includes('Renamed Test') && !titles().includes('Mouse Test'))
+    const id = mine().find(p => p.title === 'Renamed Test')!.id, position = (s().rigPosition + 1) % 6, was = s().rigKnob[position]!
+    await click('Preset actions'); await press(`${position + 1} · ${was.title}`, '.menu'); await saved(); check('assigned from the menu, without asking', s().rigKnob[position]!.id === id)
+    await click('Preset actions'); check('on the knob, it can’t be deleted', await run<boolean>(`document.querySelector('.menu .danger').disabled`)); await picture('menu-knob')
+    await key('Escape'); check('Escape closes the menu', await run<boolean>(`!document.querySelector('.menu')`))
+    await menuOf(was.title); await press(`${position + 1} · Renamed Test`, '.menu'); await saved(); check('the position is given back', s().rigKnob[position]!.id === was.id)
+    await menuOf('Renamed Test'); await press('Delete…', '.menu'); check('Delete asks', await question() === 'Delete “Renamed Test”?')
+    await press('Cancel', 'dialog'); check('Cancel keeps it', titles().includes('Renamed Test'))
+    await menuOf('Renamed Test'); await press('Delete…', '.menu'); await press('Delete', 'dialog'); await saved(); check('Delete', !titles().includes('Renamed Test') && titles().length === before)
+    const factory = s().banks.at(-1)!.presets.find(p => !p.isUser)!
+    await menuOf(factory.title); check('a factory preset can only be assigned', await run<boolean>(`!!document.querySelector('.menu') && ![...document.querySelectorAll('.menu button')].some(e => /Rename|Delete/.test(e.textContent))`)); await key('Escape')
+  }
+
+  async function assign() {
+    web.focus()
+    // The menus are the system's, so the choice is made for them.
+    const pick = async (label: string, value: string) => { await run(`(() => { const e = document.querySelector('select[aria-label=${JSON.stringify(label)}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })) })()`); await sleep(120) }
+    const shows = (label: string) => run<string>(`document.querySelector('select[aria-label=${JSON.stringify(label)}]').value`)
+    await open('Assign'); await picture('assign')
+    check('each position shows its preset', (await Promise.all(s().rigKnob.map(async (p, i) => await shows(`RIG knob position ${i + 1}`) === p.id))).every(Boolean))
+    check('rigs A and B show their position', await shows('Rig A') === String(s().rigSlots[0]) && await shows('Rig B') === String(s().rigSlots[1]))
+    const here = s().rigPosition, was = s().rigKnob[here]!.id, other = s().banks.at(-1)!.presets.find(p => !s().rigKnob.some(k => k.id === p.id))!.id, label = `RIG knob position ${here + 1}`
+    await pick('Rig B', '4'); check('Rig B', s().rigSlots[1] === 4)
+    await press('Delay | Reverb'); check('footswitch mode, without unsaved changes', s().footswitchMode === 1 && await question() === null); await picture('assign-delay-reverb')
+    await drag('Mic 1 pan', 0, 19)
+    await press('A / B | C / D'); check('with them, it asks', await question() === 'Change the footswitches to A / B | C / D?' && s().footswitchMode === 1); await picture('mode-question')
+    await press('Cancel', 'dialog'); check('Cancel leaves the mode as it was', s().footswitchMode === 1 && s().edited)
+    await pick(label, other); check('assigning over them asks too', /^Assign “/.test(await question() ?? '') && s().rigKnob[here]!.id === was)
+    await key('Escape'); check('and leaving puts the old preset back in the menu', await shows(label) === was && s().rigKnob[here]!.id === was)
+    await pick(label, other); await press('Assign', 'dialog'); await saved(); check('Assign', s().rigKnob[here]!.id === other && await shows(label) === other)
+    await pick(label, was); await saved(); check('and back, without asking', s().rigKnob[here]!.id === was)
+    await press('A / B | C / D'); check('four rigs', s().footswitchMode === 2 && await run<number>(`document.querySelectorAll('.rig-slots select').length`) === 4)
   }
 }
