@@ -34,7 +34,7 @@ Others: `OX_DEMO_USER` (demo with a user preset active), `OX_KEEP` (self-test le
 
 `research/nodes.json` is git-ignored. Without it, demo mode has no data; generate it from a connected pedal with `cd research && python3 crawl.py .`
 
-The version is set by hand in the Info.plist inside `build.sh` (both the short version and the build number).
+The version is set by hand in the Info.plist inside `build.sh` (both the short version and the build number), and in `desktop/package.json`. The three systems are released together, with the same number.
 
 ## Working with the real pedal
 
@@ -70,7 +70,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 ## Windows and Linux (`desktop/`)
 
-A second app in Electron and TypeScript, in progress; the Mac app stays as it is. It does everything the Mac app does; on Windows it has only been tried reading (Windows 10, installed app and `check:pedal`).
+A second app in Electron and TypeScript, in progress; the Mac app stays as it is. It does everything the Mac app does; its self-test passes on the real pedal in Linux Mint 27 and Windows 10. Unplugging the cable on Windows hasn't been tried.
 
 ```bash
 cd desktop && npm install
@@ -84,7 +84,7 @@ npm run package        # the installers, in desktop/dist; add linux or win for o
 npm start              # the app; OX_DEMO=../research/nodes.json shows recorded data instead of a pedal
 ```
 
-- `package.ts` makes the installers from any system (tried from macOS): AppImage and `.deb` for Linux, a per-user one for Windows, none of them signed. It lists what goes in and stops if anything else does, because `out/` also has pictures and a pedal's data. The version is the one in `package.json`, apart from the Mac app's.
+- `package.ts` makes the installers from any system (tried from macOS): AppImage and `.deb` for Linux, a per-user one for Windows, none of them signed. It lists what goes in and stops if anything else does, because `out/` also has pictures and a pedal's data. The version is the one in `package.json`.
 - The `.deb` installs `linux/70-ox-stomp.rules`, which gives the port to whoever is at the computer, so it needs no group. The AppImage does need it. `icon.png` is `art/AppIcon.icns` without its margin.
 - `src/kit` is OxKit translated: `cobs.ts`, `message.ts`, `policy.ts`, `client.ts`. `policy.ts` repeats `WritePolicy`: change both lists together, with an expectation in each app's checks.
 - `src/app/model.ts` is OxModel translated, and `src/check/selftest.ts` its self-test. It runs outside the page and replaces `state` on every change; what belongs to the window (tab, questions, search) isn't in it. `src/app/controls.ts` has no imports from Node, so the page can use it.

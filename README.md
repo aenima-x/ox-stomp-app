@@ -1,8 +1,8 @@
-# OX Stomp for Mac
+# OX Stomp for Mac, Windows and Linux
 
-A native Mac app that controls a Universal Audio OX Stomp pedal over USB-C.
+An unofficial app that controls a Universal Audio OX Stomp pedal over USB-C.
 
-**[Download the latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest)** (Apple silicon, macOS 14 or later)
+**[Download the latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest)** for macOS, Windows or Linux
 
 ![The Cab & Mics page: a Fender Bassman cabinet in a studio with two microphones, above a mixer with a fader for each channel](docs/cab-and-mics.jpg)
 
@@ -31,26 +31,43 @@ It doesn't update firmware, register the pedal, or manage preset folders.
 
 ## Requirements
 
-- macOS 14 or later. So far it has only been run on an Apple silicon Mac with macOS 27.
 - An OX Stomp and a USB-C cable that carries data.
+- One of these:
+  - **Mac:** Apple silicon, macOS 14 or later. So far it has only been run on macOS 27.
+  - **Windows:** 64-bit (x64). So far it has only been run on Windows 10.
+  - **Linux:** 64-bit (x86_64). So far it has only been run on Linux Mint 27.
 
 ## Download
 
-Get the zip from the [latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest). It's for Apple silicon only.
+Everything is in the [latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest). The apps aren't signed,
+so macOS and Windows warn about them the first time.
 
-The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to System Settings →
-Privacy & Security and choose Open Anyway.
+- **Mac** (`mac-arm64.zip`): unzip it and move the app to Applications. macOS blocks it the first time: try to open it
+  once, then go to System Settings → Privacy & Security and choose Open Anyway.
+- **Windows** (`windows-setup.exe`): run it. If Windows says that it protected your PC, choose More info → Run anyway. It
+  installs for your user only.
+- **Debian, Ubuntu, Mint** (`.deb`): `sudo apt install ./OX-Stomp-*.deb`. It also gives you access to the pedal's port.
+- **Other Linux** (`.AppImage`): make it executable and run it. Your user must be in the group of the pedal's port, usually
+  `dialout`: `sudo usermod -aG dialout $USER`, and log in again.
+
+Only one app can use the pedal at a time, so quit UA Connect first if it's connected to it.
 
 ## Build and run
 
-Building needs Apple's Command Line Tools (`xcode-select --install`), but not Xcode.
+The Mac app is written in Swift. Building it needs Apple's Command Line Tools (`xcode-select --install`), but not Xcode.
 
 ```bash
 ./build.sh
 open "dist/OX Stomp.app"
 ```
 
-Only one app can use the pedal at a time, so quit UA Connect first if it's connected to it.
+The one for Windows and Linux is written in TypeScript, with Electron. It needs Node 22.18 or later.
+
+```bash
+cd desktop && npm install
+npm start
+npm run package   # the installers, in desktop/dist
+```
 
 ## Good to know
 
@@ -61,13 +78,15 @@ Only one app can use the pedal at a time, so quit UA Connect first if it's conne
 - **RIG knob:** assigning a preset to the position in use loads it at once. Rigs A to D change on the next press.
 - **EQ curve:** it's calculated from the values shown. It isn't a measurement.
 - **Errors:** the pedal sometimes answers `device.database_error`. The app tries again where that is safe. Every warning
-  is written to `~/Library/Logs/OX Stomp.log`.
-
+  is written to a log: `~/Library/Logs/OX Stomp.log` on a Mac, `%APPDATA%\OX Stomp\logs` on Windows and
+  `~/.config/OX Stomp/logs` on Linux.
+- **Fine control:** hold Option while dragging on a Mac, or Shift on Windows and Linux.
 
 ## For developers
 
 - `Sources/OxKit`: the protocol (COBS with CRC-7, Protobuf, JSON paths) and the serial port.
 - `Sources/OxStomp`: the SwiftUI interface. It doesn't use `@State`, because that macro only comes with Xcode.
+- `desktop`: the app for Windows and Linux. `src/kit` and `src/app` are the two above, translated to TypeScript.
 - `research`: the Python client used to work out the protocol.
 
 ### Checks
@@ -78,6 +97,9 @@ swift run oxcheck --live   # changes a few settings on the pedal and restores th
 OX_SELFTEST=1 "dist/OX Stomp.app/Contents/MacOS/OxStomp"
 ```
 
+In `desktop`, `npm run check`, `npm run check:model` and `npm run check:ui` need no pedal, and `npm run selftest` is the
+one below. `check:ui` needs the recording described further down.
+
 The self-test goes further: it creates and deletes a preset of its own and changes the rig assignments, then restores
 them. It shows three red warnings on purpose, to check that forbidden actions are refused. Any unsaved sound is lost
 if the test is interrupted.
@@ -87,7 +109,7 @@ it contains the pedal's identifier. To make one: `cd research && python3 crawl.p
 
 ### Safety limits
 
-`WritePolicy` in `OxClient.swift` lists everything the app may write. Firmware, registration, reboot, preset folders and
+`WritePolicy` in `OxClient.swift` lists everything the app may write, and `desktop/src/kit/policy.ts` repeats it. Firmware, registration, reboot, preset folders and
 preset import are out of reach.
 
 ### Protocol notes

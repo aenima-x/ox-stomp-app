@@ -244,6 +244,7 @@ extension Delegate {
         let window0 = window.frame
         await graphChecks(model, v, { await send($0, $1, $2, $3, clicks: $4) }, picture)
         // The rack's units: a knob, a choice and the switch of each, at their places in the 1120 x 840 window.
+        window.setFrame(NSRect(x: window0.minX, y: window0.minY, width: 1120, height: 840), display: true); try? await Task.sleep(for: .milliseconds(300))
         for (tab, knob, key, spot, choice, power, on) in [
             (.comp, (361, 316), "MASTER/effect_1/input", (822, 356), "MASTER/effect_1/ratio", (1017, 377), OxModel.compressorSwitch),
             (.delay, (355, 301), "MASTER/effect_2/delay_a", (875, 308), "MASTER/effect_2/mode", (1028, 195), "MASTER/effect_2/power"),
