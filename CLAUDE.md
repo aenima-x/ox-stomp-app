@@ -67,6 +67,26 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 - `edited` is tracked by the app, because the pedal's own dirty flag is also set by bypass. `settledAt` suppresses changes caused by loading or saving.
 - Stored preset names carry metadata: `000000_<title>_cab<n>_mic<a>_mic<b>`. Use `Preset.clean` and `Preset.stored`.
 
+## Windows and Linux (`desktop/`)
+
+A second app in Electron and TypeScript, in progress; the Mac app stays as it is. So far it has the protocol and its checks; the window only shows what the check reads.
+
+```bash
+cd desktop && npm install
+npm run typecheck
+npm run check          # offline checks, against a simulated pedal (src/check/fakepedal.ts)
+npm run check:pedal    # reads a real pedal, writes nothing
+npm start              # the same reading, in the app's window
+```
+
+- `src/kit` is OxKit translated: `cobs.ts`, `message.ts`, `policy.ts`, `client.ts`. `policy.ts` repeats `WritePolicy`: change both lists together, with an expectation in each app's checks.
+- The port is read with the `serialport` module, outside the page. Don't go back to Web Serial: on macOS it lost bytes of long answers (about 1 in 15 reads of `/panel/emperor_state`) with every option tried, while the Mac app lost none in 300. In plain Node on macOS, though not inside Electron, the module needs a timer to notice new data (`NodePort.open`); `check:pedal` measures both ways. Linux doesn't need it (tested on Linux Mint 27, in Node and in Electron); Windows hasn't been tried.
+- On Linux the module doesn't notice that the pedal was unplugged, so `NodePort` watches for the port's file to disappear. After plugging it back, the first handshake may go unanswered: try again.
+- On Linux the user must be in the port's group (`dialout`). ModemManager leaves the pedal alone.
+- Electron's installer needs a processor with AVX2; on an older one, unzip Electron from `~/.cache/electron` into `node_modules/electron/dist` and write `electron` in `node_modules/electron/path.txt`. Electron itself runs.
+- Path numbers are `BigInt`, because the pedal chooses them and they are 64-bit.
+- Node runs the TypeScript sources directly, so use only syntax that can be erased (no `enum`, no parameter properties) and import with the `.ts` extension.
+
 ## Constraints
 
 - Builds with the Command Line Tools only. Don't use `@State`: that macro ships only with Xcode. Use `ObservableObject` with `@Published`/`@StateObject`.

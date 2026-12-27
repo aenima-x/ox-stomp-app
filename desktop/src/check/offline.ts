@@ -1,0 +1,198 @@
+// Checks that need no pedal: `npm run check`. The first half is the Mac app's OxClient.selfCheck() and retryCheck().
+import { isDeepStrictEqual } from 'node:util'
+import { OxClient, persist } from '../kit/client.ts'
+import { FrameSplitter, decode, encode } from '../kit/cobs.ts'
+import { OxError } from '../kit/errors.ts'
+import { ProtoReader, ProtoWriter, expandMulti } from '../kit/message.ts'
+import { Service, allowsPost, allowsSet, allowsValue, isSafePresetName, presets } from '../kit/policy.ts'
+import { FakePedal } from './fakepedal.ts'
+
+let count = 0
+const bad: string[] = []
+const expect = (ok: boolean, what: string) => { count++; if (!ok) bad.push(what) }
+const same = (a: unknown, b: unknown, what: string) => expect(isDeepStrictEqual(a, b), `${what}: ${JSON.stringify(a, (_, v) => typeof v === 'bigint' ? String(v) : v)}`)
+const fails = async (work: Promise<unknown>, kind: string, what: string) => same(await work.then(() => 'worked', e => e instanceof OxError ? e.kind : String(e)), kind, what)
+const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
+const services = Object.keys(Service) as Service[]
+
+function framing() {
+  same([...encode(new Uint8Array())], [0, 2, 1, 0], 'empty frame is the handshake')
+  for (const n of [1, 5, 252, 253, 254, 255, 506, 600, 5000]) {
+    const x = crypto.getRandomValues(new Uint8Array(n)), f = encode(x).slice(1, -1)
+    expect(!f.includes(0) && hex(decode(f)) === hex(x), `COBS round trip ${n}`)
+    f[f.length - 1]! ^= 0x15
+    let damaged = false
+    try { decode(f) } catch { damaged = true }
+    expect(damaged, `damaged frame detected ${n}`)
+  }
+  // Made with the Mac app's Cobs.encode, from bytes i * 7 % 256.
+  for (const [n, frame] of golden) same(hex(encode(Uint8Array.from({ length: n }, (_, i) => i * 7 % 256))).replace(/^(.{40}).*(.{40})$/, '$1…$2'), frame, `same frame as the Mac app ${n}`)
+  const s = new FrameSplitter(), stream = [0, 1, 2, 0, 0, 3, 0, 4]
+  same(stream.flatMap(b => s.push(Uint8Array.of(b))).map(f => [...f]), [[1, 2], [3]], 'frames split byte by byte')
+  same(s.push(Uint8Array.of(5, 0, 6, 0)).map(f => [...f]), [[4, 5], [6]], 'frames joined across reads')
+}
+const golden: [number, string][] = [[1, '0001020100'], [40, '000129070e151c232a31383f464d545b62697077…9aa1a8afb6bdc4cbd2d9e0e7eef5fc030a113a00'], [253, '0001fe070e151c232a31383f464d545b62697077…6d747b828990979ea5acb3bac1c8cfd6dde44d00'], [254, '0001fe070e151c232a31383f464d545b62697077…828990979ea5acb3bac1c8cfd6dde44d03eb4500'], [600, '0001fe070e151c232a31383f464d545b62697077…eaf1f8ff060d141b222930373e454c535a615d00']]
+
+function messages() {
+  const big = 2n ** 64n - 1n, r = new ProtoReader(new ProtoWriter().number(2, big).number(3, 0).data(12, new Uint8Array(300)).bytes)
+  same([r.numbers.get(2), r.numbers.has(3), r.blobs.get(12)?.length], [big, false, 300], 'numbers of 64 bits')
+  for (const broken of [[0x08], [0x12, 5, 1], [0x0d, 0, 0, 0, 0]]) {
+    let refused = false
+    try { new ProtoReader(Uint8Array.from(broken)) } catch { refused = true }
+    expect(refused, `malformed message ${broken}`)
+  }
+  const multi = { data: [7, 'x'], string: ['a', 'b', 'c'], name: [0, 1, 2], parent: [0, 0, 0], path: [1, 2] }
+  same(expandMulti(multi), [['/a/b', 7], ['/a/c', 'x']], 'multi expansion')
+  same(expandMulti({ ...multi, parent: [1, 0, 0] }), [], 'multi with a loop')
+  same(expandMulti({ data: 1 }), null, 'not a multi')
+}
+
+function policy() {
+  for (const p of ['/software/system/reboot', '/software/system/update/task', '/software/api2/register_pedal']) for (const s of services) expect(!allowsSet(s, p) && !allowsPost(s, p), `blocked ${s} ${p}`)
+  for (const c of ['save', 'save_as', 'delete', 'rename', 'load']) expect(allowsPost('engine', `${presets}/${c}`) && !allowsPost('panel', `${presets}/${c}`), `allowed preset ${c}`)
+  expect(isSafePresetName('000000_Ñandú 2_cab1_mic0_mic1') && !['', '../x', 'a/b', 'a\\b', '.x', 'a\nb', 'ñ'.repeat(101)].some(isSafePresetName), 'preset names')
+  for (const c of ['delete_folder', 'delete_modified', 'import', 'export', 'move', 'new_folder', 'save_modified', 'save_control_map']) expect(!allowsPost('engine', `${presets}/${c}`), `blocked preset ${c}`)
+  const panel = '/panel/emperor_state/', control = '/devices/d/buses/b/effects/effect_1/controls/mix/normalized_value'
+  expect(!allowsSet('panel', panel + 'registration_updated'), 'blocked registration flag')
+  for (const p of ['bypassed', 'current_cab_selection', 'current_mic1_selection', 'current_mic2_selection', 'current_rig_index', 'right_footswitch_mode', 'rig_uid_1', 'rig_uid_6', 'rig_A_index', 'rig_D_index']) expect(allowsSet('panel', panel + p) && !allowsSet('engine', panel + p), `${p} allowed`)
+  for (const p of ['rig_uid_0', 'rig_uid_7', 'rig_E_index', 'bypassed/x', '']) expect(!allowsSet('panel', panel + p), `blocked ${p}`)
+  expect(!allowsSet('panel', '/panel/other_state__/bypassed'), 'blocked other panel')
+  expect(allowsSet('engine', control) && !allowsSet('panel', control) && !allowsSet('engine', control.replace('normalized_value', 'name')), 'controls')
+  expect(!allowsSet('mixer', '/mixers/a/buses/b/effects/effect_1/controls/meter/normalized_value') && !allowsSet('mixer', control) && !allowsSet('system', control), 'internal mixer is read-only')
+  const rig = panel + 'rig_uid_6', slot = panel + 'rig_D_index'
+  expect(allowsValue(rig, 'a1'.repeat(16)) && !allowsValue(rig, 'a1'.repeat(16) + '\n') && !allowsValue(rig, 'nope') && !allowsValue(rig, 3), 'rig ids')
+  expect(allowsValue(slot, 5) && ![6, -1, 1.5, 'a', '1', null, undefined].some(v => allowsValue(slot, v)), 'rig positions')
+  expect(allowsValue(control, 0.5) && ![NaN, Infinity, '0.5', null, undefined].some(v => allowsValue(control, v)), 'control values')
+}
+
+async function retries() {
+  const run = async (error: string, failures: number, tries: number) => {
+    let calls = 0
+    const ok = await persist(tries, 0.001, () => {}, async () => { if (++calls <= failures) throw new OxError('pedal', error) }).then(() => true, () => false)
+    return [calls, ok]
+  }
+  same(await run('device.database_error', 2, 4), [3, true], 'passing error is retried')
+  same(await run('device.database_error', 9, 4), [4, false], 'retries end')
+  same(await run('device.database_error', 1, 1), [1, false], 'no retry when creating a preset')
+  same(await run('uasrv.invalid_value', 1, 4), [1, false], "real refusals aren't retried")
+}
+
+const id = 'check:client', device = '/devices/d', mix = `${device}/buses/b/effects/effect_3/controls/mix`, user = 'u'.repeat(32), factory = 'f'.repeat(32)
+async function connected() {
+  const pedal = new FakePedal(), client = new OxClient(pedal, id), changes: [number, string, unknown][] = []
+  client.onChange = (...change) => changes.push(change)
+  await client.connect()
+  for (const [uid, made] of [[user, false], [factory, true]]) pedal.tree.set(`4718 ${presets}/presets/${uid}`, { properties: { factory: made } })
+  pedal.tree.set(`4718 ${presets}`, { properties: { user_root: '/root' } })
+  return { pedal, client, changes }
+}
+const settle = () => new Promise(done => setTimeout(done, 30))
+
+async function conversation() {
+  const { pedal, client } = await connected()
+  const long = { properties: { name: 'Ñandú '.repeat(400), normalized_value: 0.25 }, children: [{ path: 'a' }, { path: 'b' }, {}] }
+  pedal.tree.set(`4718 ${mix}`, long)
+  same(await client.node('engine', mix), { properties: long.properties, children: ['a', 'b'] }, 'compressed reply')
+  pedal.tree.set('4792 /version/version/value', '1.2.3')
+  const [a, b] = await Promise.all([client.get('system', '/version/version/value'), client.node('engine', mix)])
+  expect(a === '1.2.3' && b.children.length === 2, 'replies matched to their questions')
+  await fails(client.node('system', '/version/version/value'), 'unexpected', 'not a node')
+  await client.set('engine', mix + '/normalized_value', 0.3)
+  same(pedal.log.at(-1), `set 4718 ${mix}/normalized_value 0.3`, 'a value is written')
+  await client.set('panel', '/panel/emperor_state/bypassed', false)
+  same(pedal.log.at(-1), 'set 4715 /panel/emperor_state/bypassed false', 'false is written')
+  const before = pedal.log.length
+  await fails(client.set('system', '/software/system/reboot', true), 'forbidden', 'reboot')
+  await fails(client.set('engine', mix + '/normalized_value', NaN), 'forbidden', 'a value that is no number')
+  same(pedal.log.length, before, 'forbidden commands are not sent')
+  await client.disconnect()
+  expect(pedal.disconnected, 'says goodbye')
+  await settle()
+  await fails(client.get('engine', mix), 'disconnected', 'after disconnecting')
+}
+
+async function presetWrites() {
+  const { pedal, client } = await connected()
+  for (const work of [() => client.savePreset(factory, 'd'), () => client.renamePreset(factory, 'x'), () => client.deletePreset(factory), () => client.deletePreset('missing'), () => client.deletePreset(''), () => client.renamePreset(user, '../x'), () => client.savePresetAs('.x', 'd')]) await work().then(() => expect(false, `refused ${work}`), e => expect(e instanceof OxError && (e.kind === 'forbidden' || e.kind === 'unexpected'), `refused ${work}`))
+  expect(!pedal.log.some(l => l.startsWith('post')), 'factory presets are never written')
+  pedal.tree.set(`4718 ${presets}/save_as`, { uid: 'new' })
+  same(await client.savePresetAs('Mine', 'd'), 'new', 'the new preset')
+  same(pedal.log.at(-1), `post 4718 ${presets}/save_as {"session_uid":"d","name":"Mine","path":"/root"}`, 'save as')
+  await client.deletePreset(user)
+  same(pedal.log.at(-1), `post 4718 ${presets}/delete {"uid":"${user}"}`, 'delete')
+  const posts = () => pedal.log.filter(l => l.startsWith('post')).length
+  let n = posts()
+  pedal.faults.push('device.database_error')
+  await client.loadPreset(user, 'd')
+  same(posts() - n, 2, 'loading is retried')
+  n = posts()
+  pedal.faults.push('', 'device.database_error') // the first one is for the reading before it
+  await fails(client.renamePreset(user, 'x'), 'pedal', 'renaming fails')
+  same(posts() - n, 1, 'renaming is not retried')
+}
+
+async function faults() {
+  const { pedal, client } = await connected(), said: string[] = []
+  client.onLog = t => said.push(t)
+  pedal.tree.set(`4718 ${mix}`, { properties: { v: 1 } })
+  pedal.faults.push('device.database_error', 'device.database_error')
+  same((await client.node('engine', mix)).properties, { v: 1 }, 'passing error')
+  same(said.length, 3, 'retries are logged')
+  pedal.faults.push('forgotten')
+  same((await client.node('engine', mix)).properties, { v: 1 }, 'a path the pedal forgot is registered again')
+  pedal.faults.push('uasrv.invalid_value')
+  await fails(client.get('engine', mix), 'pedal', 'real error')
+  pedal.faults.push('lost')
+  same((await client.node('engine', mix)).properties, { v: 1 }, 'a lost answer is asked for again')
+  const waiting = client.get('engine', mix)
+  pedal.faults.push('lost')
+  await pedal.close()
+  await fails(waiting, 'disconnected', 'unplugged while waiting')
+}
+
+async function silence() {
+  const { pedal, client } = await connected(), n = () => pedal.log.length
+  pedal.faults.push('lost', 'lost')
+  await fails(client.get('engine', mix), 'timeout', 'no answer')
+  same(n(), 2, 'asked twice')
+}
+
+async function noHandshake() {
+  const pedal = new FakePedal()
+  pedal.silent = true
+  await fails(new OxClient(pedal, id).connect(), 'timeout', 'no handshake')
+  expect(pedal.closed, 'the port is closed after a failed connection')
+}
+
+async function lostPost() {
+  const { pedal, client } = await connected()
+  pedal.faults.push('', 'lost')
+  await fails(client.deletePreset(user), 'timeout', 'no answer to a delete')
+  same(pedal.log.filter(l => l.startsWith('post')).length, 1, 'a delete is not repeated')
+}
+
+async function notifications() {
+  const { pedal, client, changes } = await connected()
+  await client.subscribe('engine', device, true)
+  const known = pedal.number(4718, device), other = pedal.number(4715, '/panel/emperor_state/bypassed')
+  pedal.send(id, { pathID: known, json: '{"a":1}' })
+  pedal.send(id, { pathID: other, json: 'true' })
+  pedal.send(id, { pathID: other, json: 'false' })
+  await settle()
+  same(changes, [[4718, device, { a: 1 }], [4715, '/panel/emperor_state/bypassed', true], [4715, '/panel/emperor_state/bypassed', false]], 'changes, also of paths the pedal numbered')
+  changes.length = 0
+  pedal.send(id, { pathID: known, json: JSON.stringify({ data: [7, 'x'.repeat(200)], string: ['a', 'b', 'c'], name: [0, 1, 2], parent: [0, 0, 0], path: [1, 2] }) }) // compressed, so slower to read
+  pedal.send(id, { pathID: known, json: '1' })
+  await settle()
+  same(changes.map(c => c[1]), ['/a/b', '/a/c', device], 'changes keep their order')
+  changes.length = 0
+  pedal.send('someone:else', { pathID: known, json: '2' })
+  pedal.raw(Uint8Array.of(0, 9, 9, 9, 0))
+  await settle()
+  same([changes.length, client.foreignFrames, client.damagedFrames], [0, 1, 1], 'foreign and damaged frames')
+}
+
+framing(); messages(); policy()
+await Promise.all([retries(), conversation(), presetWrites(), faults(), silence(), lostPost(), noHandshake(), notifications()])
+console.log(bad.length ? `offline FAILED (${bad.length} of ${count}):\n  ${bad.join('\n  ')}` : `offline: OK (${count} checks)`)
+process.exit(bad.length ? 1 : 0)

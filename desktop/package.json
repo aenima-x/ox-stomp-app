@@ -1,0 +1,27 @@
+{
+  "name": "ox-stomp-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OX Stomp for Windows and Linux",
+  "type": "module",
+  "main": "out/main.cjs",
+  "scripts": {
+    "typecheck": "tsc",
+    "build": "node build.ts",
+    "check": "node src/check/offline.ts",
+    "check:pedal": "node src/check/run-pedal.ts",
+    "start": "node build.ts && electron ."
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  },
+  "dependencies": {
+    "serialport": "13.0.0"
+  }
+}
