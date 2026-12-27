@@ -28,7 +28,6 @@ struct OxStompApp: App {
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         setbuf(stdout, nil)
-        if let file = ProcessInfo.processInfo.environment["OX_ICON"] { AppIcon.write(to: file); exit(0) }
         NSApp.setActivationPolicy(.regular); NSApp.activate() }
     weak var model: OxModel?
     private var leaving = false
@@ -309,48 +308,5 @@ extension Delegate {
                 print("key graph \(target.rawValue) \(b.title): \(Int(f0)) -> \(Int(f)) Hz (wanted \(Int(wantF))), \(String(format: "%.1f -> %.1f dB (wanted %.1f), Q %.3f -> %.3f", g0, g, wantG, q0, q)); \(abs(f / wantF - 1) < 0.01 && abs(g - wantG) < 0.1 && q > q0 && linked && on && off ? "right" : "WRONG (linked \(linked), on \(on), off \(off))")")
             }
         }
-    }
-}
-
-/// The app icon is drawn too: OX_ICON=<file.png> writes it (see build.sh).
-@MainActor
-struct AppIcon: View {
-    private let gold = Color(red: 0.85, green: 0.72, blue: 0.45)
-    private func fade(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> LinearGradient {
-        LinearGradient(colors: [Color(red: a.0, green: a.1, blue: a.2), Color(red: b.0, green: b.1, blue: b.2)], startPoint: .top, endPoint: .bottom)
-    }
-    private func word(_ s: String, _ size: CGFloat) -> Text { Text(s).font(.system(size: size, weight: .black).width(.expanded)) }
-
-    /// An amplifier's front: dark covering, grille cloth with gold piping, and a name plate.
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 185).fill(fade((0.20, 0.18, 0.17), (0.08, 0.07, 0.07)))
-            cloth.frame(width: 700, height: 700).clipShape(RoundedRectangle(cornerRadius: 120)).overlay(RoundedRectangle(cornerRadius: 120).strokeBorder(gold, lineWidth: 12))
-            VStack(spacing: -30) { word("OX", 300); word("STOMP", 122).tracking(6) }
-                .foregroundStyle(fade((1, 0.95, 0.80), (0.86, 0.66, 0.32))).padding(.horizontal, 40).padding(.top, 2).padding(.bottom, 34)
-                .background(RoundedRectangle(cornerRadius: 46).fill(fade((0.16, 0.14, 0.13), (0.05, 0.05, 0.05))).overlay(RoundedRectangle(cornerRadius: 46).strokeBorder(gold, lineWidth: 9)).shadow(color: .black.opacity(0.7), radius: 18, y: 14))
-        }
-        .frame(width: 824, height: 824).clipShape(RoundedRectangle(cornerRadius: 185))
-        .overlay(RoundedRectangle(cornerRadius: 185).strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 6))
-        .shadow(color: .black.opacity(0.35), radius: 16, y: 10).padding(100)
-    }
-    private var cloth: some View {
-        ZStack {
-            Rectangle().fill(fade((0.72, 0.60, 0.40), (0.50, 0.39, 0.24)))
-            Canvas { g, size in
-                for x in stride(from: -size.height, to: size.width, by: 22) {
-                    var down = Path(), up = Path()
-                    down.move(to: CGPoint(x: x, y: 0)); down.addLine(to: CGPoint(x: x + size.height, y: size.height))
-                    up.move(to: CGPoint(x: x + size.height, y: 0)); up.addLine(to: CGPoint(x: x, y: size.height))
-                    g.stroke(down, with: .color(.black.opacity(0.22)), lineWidth: 7); g.stroke(up, with: .color(.white.opacity(0.13)), lineWidth: 5)
-                }
-            }
-            Circle().fill(RadialGradient(colors: [.black.opacity(0.5), .black.opacity(0.28), .clear], center: .center, startRadius: 100, endRadius: 330))
-        }
-    }
-    static func write(to file: String) {
-        let renderer = ImageRenderer(content: AppIcon())
-        guard let image = renderer.cgImage else { return }
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
     }
 }

@@ -7,14 +7,9 @@ final="dist/OX Stomp.app"
 # Assembled aside and swapped in at the end, so a running copy is not disturbed.
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 app="$work/OX Stomp.app"
-mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources" "$work/icon.iconset"
+mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/OxStomp" "$app/Contents/MacOS/OxStomp"
-OX_ICON="$work/icon.png" "$app/Contents/MacOS/OxStomp"
-for s in 16 32 128 256 512; do
-  sips -z $s $s "$work/icon.png" --out "$work/icon.iconset/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s*2)) $((s*2)) "$work/icon.png" --out "$work/icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$work/icon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
+cp art/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp -R art/images "$app/Contents/Resources/Art"
 cat > "$app/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>

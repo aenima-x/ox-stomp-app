@@ -140,7 +140,7 @@ final class OxModel: ObservableObject {
 
     init() {
         let env = ProcessInfo.processInfo.environment
-        if let file = env["OX_DEMO"] { loadDemo(file) } else if env["OX_ICON"] == nil { Task { await watch() } }
+        if let file = env["OX_DEMO"] { loadDemo(file) } else { Task { await watch() } }
     }
 
     /// Developer aid: OX_DEMO=research/nodes.json shows recorded values without touching the pedal.
