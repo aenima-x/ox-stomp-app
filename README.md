@@ -2,6 +2,8 @@
 
 A native Mac app that controls a Universal Audio OX Stomp pedal over USB-C.
 
+**[Download the latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest)** (Apple silicon, macOS 14 or later)
+
 ![The Cab & Mics page: a Fender Bassman cabinet in a studio with two microphones, above a mixer with a fader for each channel](docs/cab-and-mics.jpg)
 
 The protocol isn't documented, so it was worked out by observing one pedal. It may stop working after a firmware
@@ -30,12 +32,18 @@ It doesn't update firmware, register the pedal, or manage preset folders.
 ## Requirements
 
 - macOS 14 or later. So far it has only been run on an Apple silicon Mac with macOS 27.
-- Apple's Command Line Tools (`xcode-select --install`). Xcode isn't needed.
 - An OX Stomp and a USB-C cable that carries data.
 
-There are no downloads: the app is built from source.
+## Download
+
+Get the zip from the [latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest). It's for Apple silicon only.
+
+The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to System Settings →
+Privacy & Security and choose Open Anyway.
 
 ## Build and run
+
+Building needs Apple's Command Line Tools (`xcode-select --install`), but not Xcode.
 
 ```bash
 ./build.sh
