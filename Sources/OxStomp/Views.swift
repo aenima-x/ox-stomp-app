@@ -41,6 +41,7 @@ struct Waiting: View {
     let title: String, detail: String, busy: Bool
     var body: some View {
         VStack(spacing: 14) {
+            Logo(color: Theme.cream, width: 220).padding(.bottom, 10)
             CabinetScene(cab: "2x12_ace_top", mics: []).frame(width: 440, height: 240)
             Text(title).font(.system(size: 22, weight: .bold, design: .rounded))
             Text(detail).foregroundStyle(Theme.dim).multilineTextAlignment(.center).frame(maxWidth: 420)
@@ -154,17 +155,6 @@ struct Header: View {
     }
 }
 
-/// Domed metal footswitch.
-struct Footswitch: View {
-    var body: some View {
-        ZStack {
-            Circle().fill(LinearGradient(colors: [Color(white: 0.30), Color(white: 0.08)], startPoint: .top, endPoint: .bottom)).shadow(color: .black.opacity(0.7), radius: 4, y: 3)
-            Circle().fill(AngularGradient(colors: [0.45, 0.85, 0.5, 0.35, 0.75, 0.45].map { Color(white: $0) }, center: .center)).padding(6)
-            Circle().fill(RadialGradient(colors: [Color(white: 0.95), Color(white: 0.55), Color(white: 0.33)], center: UnitPoint(x: 0.38, y: 0.3), startRadius: 1, endRadius: 22)).padding(9)
-        }
-    }
-}
-
 /// The part that changes with the tab. It fills the space above the desk, and scrolls only if there is too little.
 struct Editor: View {
     @ObservedObject var model: OxModel
@@ -197,8 +187,7 @@ struct CabPage: View {
         let cabs = model.controls["AUX 1/effect_0/cab"]?.options ?? [], gear = cabs.indices.contains(model.cab) ? Gear.cabs[cabs[model.cab]] : nil
         HStack(spacing: 14) {
             Panel("Cabinet", trailing: Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390).help(gear.map { "\($0.about). On the pedal: \($0.original)" } ?? "")) {
-                CabinetScene(cab: cabs.indices.contains(model.cab) ? cabs[model.cab] : "", mics: [placed(0), placed(1)]).frame(maxHeight: .infinity)
-                    .overlay(alignment: .topTrailing) { if let gear { GearCaption(gear: gear) } }
+                CabinetScene(cab: cabs.indices.contains(model.cab) ? cabs[model.cab] : "", mics: [placed(0), placed(1)], rug: model.controls["AUX 3/effect_0/room_damp"]?.isOn == true).frame(maxHeight: .infinity)
             }
             // Narrow, to leave the room to the picture.
             Panel("Speaker") {
@@ -250,9 +239,9 @@ struct EQPage: View {
 
     private func column(_ title: String, @ViewBuilder lamp: () -> some View, @ViewBuilder knobs: () -> some View) -> some View {
         VStack(spacing: 4) {
-            HStack(spacing: 4) { Text(title.uppercased()).font(Theme.label(10)).tracking(1).foregroundStyle(Theme.cream).lineLimit(1); Spacer(minLength: 0); lamp() }.frame(height: 22)
+            HStack(spacing: 2) { Text(title.uppercased()).font(Theme.label(10)).tracking(0.6).foregroundStyle(Theme.cream).lineLimit(1).minimumScaleFactor(0.7); Spacer(minLength: 0); lamp() }.frame(height: 22)
             knobs()
-        }.padding(.horizontal, 5).frame(maxWidth: .infinity)
+        }.padding(.horizontal, 4).frame(maxWidth: .infinity)
     }
 }
 

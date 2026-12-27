@@ -111,13 +111,16 @@ private struct RackButton: View {
 private struct RackPick: View {
     @ObservedObject var model: OxModel
     let k: CGFloat, title: String, key: String, ink: Color
-    var titles: [String]? = nil, width: CGFloat = 34
+    var titles: [String]? = nil, first = 0, width: CGFloat = 34 // `first`: the position of the first button
     var body: some View {
         if let c = model.controls[key] {
             VStack(spacing: 4 * k) {
                 Print(text: title, k: k, ink: ink)
                 HStack(spacing: 2 * k) {
-                    ForEach(Array((titles ?? c.options).enumerated()), id: \.offset) { i, t in RackButton(k: k, label: t, on: i == c.index, ink: ink, name: "\(title) \(c.options.indices.contains(i) ? c.options[i] : t)", width: width, choice: true) { model.choose([key], i) } }
+                    ForEach(Array((titles ?? c.options).enumerated()), id: \.offset) { n, t in
+                        let i = first + n
+                        RackButton(k: k, label: t, on: i == c.index, ink: ink, name: "\(title) \(c.options.indices.contains(i) ? c.options[i] : t)", width: width, choice: true) { model.choose([key], i) }
+                    }
                 }
             }
         }
@@ -135,10 +138,12 @@ private struct RackSwitch: View {
 private struct RackKnobs: View {
     @ObservedObject var model: OxModel
     let prefix: String, items: [(label: String, id: String)], size: CGFloat, style: KnobStyle
-    var pan: Set<String> = []
+    var zero: Set<String> = [] // controls whose zero is at the centre
+    var ends: [String: (String, String)] = [:]
+    var idle: [String: String] = [:]
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            ForEach(items, id: \.id) { i in Knob(model: model, label: i.label, keys: [prefix + i.id], size: size * style.scale, name: nil, style: style).frame(maxWidth: .infinity) }
+            ForEach(items, id: \.id) { i in Knob(model: model, label: i.label, keys: [prefix + i.id], size: size * style.scale, catches: zero.contains(i.id), ends: ends[i.id], idle: idle[i.id], name: nil, style: style).frame(maxWidth: .infinity) }
         }
     }
 }
@@ -151,7 +156,8 @@ struct CompPage: View {
     var body: some View {
         Rack(unitHeight: 226) { k in
             HStack(spacing: 0) {
-                RackKnobs(model: model, prefix: p, items: [("INPUT", "input"), ("OUTPUT", "output"), ("ATTACK", "attack"), ("RELEASE", "release")], size: 82, style: .init(ink: ink, metal: true, scale: k))
+                RackKnobs(model: model, prefix: p, items: [("INPUT", "input"), ("OUTPUT", "output"), ("ATTACK", "attack"), ("RELEASE", "release")], size: 82, style: .init(ink: ink, metal: true, scale: k),
+                          ends: ["input": ("OFF", "MAX"), "output": ("OFF", "MAX"), "attack": ("SLOW", "FAST"), "release": ("SLOW", "FAST")])
                     .frame(width: 452 * k)
                 ratio(k).frame(width: 92 * k)
                 VStack(spacing: 9 * k) {
@@ -235,13 +241,14 @@ struct DelayPage: View {
             VStack(spacing: 0) {
                 HStack(spacing: 12 * k) {
                     VStack(alignment: .leading, spacing: 2 * k) { Print(text: "Stereo", k: k, ink: accent, size: 9); Print(text: "Digital Delay", k: k, ink: ink, size: 12) }
-                    HStack(spacing: 10 * k) { Digits(k: k, label: "A", text: text("delay_a"), on: on); Digits(k: k, label: "B", text: text("delay_b"), on: on) }
+                    HStack(spacing: 10 * k) { Digits(k: k, label: "A", text: text("delay_a"), on: on); Digits(k: k, label: "B", text: text("delay_b"), on: on) }.fixedSize()
                         .padding(.horizontal, 10 * k).frame(height: 48 * k).background { Glass(k: k) }
-                    Echoes(k: k, a: amount(model.controls[p + "delay_a"]?.text) ?? 0, b: amount(model.controls[p + "delay_b"]?.text) ?? 0, decay: amount(model.controls[p + "recirc"]?.text) ?? 0, on: on)
+                    Echoes(k: k, a: milliseconds(text("delay_a")), b: milliseconds(text("delay_b")), feedback: text("recirc"), on: on)
                         .frame(maxWidth: .infinity).frame(height: 48 * k).background { Glass(k: k) }
                     HStack(spacing: 2 * k) {
-                        RackSwitch(model: model, k: k, label: "LINK", key: p + "link", ink: ink, name: "Link A and B")
-                        RackSwitch(model: model, k: k, label: "SYNC", key: p + "sync", ink: ink, name: "Sync to tempo")
+                        RackSwitch(model: model, k: k, label: "TIME LINK", key: p + "link", ink: ink, name: "Link Time A and Time B")
+                        // The tempo can't be set, so this is only offered to turn it off when a preset brings it on.
+                        if model.controls[p + "sync"]?.isOn == true { RackSwitch(model: model, k: k, label: "SYNC", key: p + "sync", ink: ink, name: "Sync to tempo") }
                         RackSwitch(model: model, k: k, label: "ON", key: p + "power", ink: accent, name: "Delay")
                     }
                 }
@@ -249,15 +256,21 @@ struct DelayPage: View {
                 rule(k)
                 Spacer(minLength: 0)
                 HStack(spacing: 10 * k) {
-                    RackKnobs(model: model, prefix: p, items: [("TIME A", "delay_a"), ("TIME B", "delay_b"), ("FEEDBACK", "recirc"), ("MIX", "mix"), ("LEVEL", "level")], size: 46, style: style)
+                    RackKnobs(model: model, prefix: p, items: [("TIME A", "delay_a"), ("TIME B", "delay_b"), ("FEEDBACK", "recirc"), ("MIX", "mix"), ("LEVEL", "level")], size: 46, style: style, zero: ["recirc", "mix", "level"])
                     RackPick(model: model, k: k, title: "Mode", key: p + "mode", ink: accent, titles: ["Dual", "Crossover", "Ping Pong", "Chorus", "Flanger"], width: 36).fixedSize()
                 }
                 Spacer(minLength: 0)
                 rule(k)
                 Spacer(minLength: 0)
                 HStack(spacing: 10 * k) {
-                    RackKnobs(model: model, prefix: p, items: [("HIGH PASS", "hi_pass"), ("LOW PASS", "lo_pass"), ("PAN A", "pan_a"), ("PAN B", "pan_b"), ("RATE", "rate"), ("DEPTH", "depth")], size: 34, style: style)
-                    RackPick(model: model, k: k, title: "LFO", key: p + "lfo", ink: accent, titles: ["Sine 0", "90", "180", "Tri 0", "90", "180"], width: 30).fixedSize()
+                    RackKnobs(model: model, prefix: p, items: [("LOW CUT", "hi_pass"), ("HIGH CUT", "lo_pass"), ("PAN A", "pan_a")], size: 34, style: style, zero: ["pan_a"])
+                    RackSwitch(model: model, k: k, label: "PAN LINK", key: p + "pan_link", ink: ink, name: "Link Pan A and Pan B")
+                    RackKnobs(model: model, prefix: p, items: [("PAN B", "pan_b"), ("MOD RATE", "rate"), ("MOD DEPTH", "depth")], size: 34, style: style, zero: ["pan_b"], idle: ["depth": "Rate off"])
+                    // One control with six positions: two waves, each with three phases between the left and right sides.
+                    HStack(spacing: 6 * k) {
+                        RackPick(model: model, k: k, title: "LFO Sine", key: p + "lfo", ink: accent, titles: ["0°", "90°", "180°"], width: 30)
+                        RackPick(model: model, k: k, title: "LFO Triangle", key: p + "lfo", ink: accent, titles: ["0°", "90°", "180°"], first: 3, width: 30)
+                    }.fixedSize().opacity(text("rate").uppercased() == "OFF" ? 0.45 : 1) // like the depth, it does nothing then
                 }
             }
             .padding(.horizontal, 36 * k).padding(.vertical, 11 * k)
@@ -296,9 +309,9 @@ private struct Digits: View {
                         draw(ctx, c, slot, on ? 1 : 0.4); slot += 1
                     }
                 }.frame(width: 68 * k, height: 28 * k)
-                Text(parts.count > 1 ? parts[1] : "").font(.system(size: 9 * k, weight: .bold)).foregroundStyle(glow.opacity(on ? 0.8 : 0.4)).fixedSize()
+                Text(parts.count > 1 ? parts[1] : "").font(.system(size: 9 * k, weight: .bold)).foregroundStyle(glow.opacity(on ? 0.8 : 0.4)).fixedSize().frame(width: 15 * k, alignment: .leading) // the same for "ms" and "s"
             } else {
-                Text(text).font(.system(size: 17 * k, weight: .semibold, design: .monospaced)).foregroundStyle(glow.opacity(on ? 1 : 0.4)).lineLimit(1).minimumScaleFactor(0.5).frame(width: 84 * k)
+                Text(text).font(.system(size: 17 * k, weight: .semibold, design: .monospaced)).foregroundStyle(glow.opacity(on ? 1 : 0.4)).lineLimit(1).minimumScaleFactor(0.5).frame(width: 88 * k)
             }
         }.accessibilityHidden(true)
     }
@@ -314,19 +327,25 @@ private struct Digits: View {
     }
 }
 
-/// The echoes of both sides fading over three seconds, from the delay time and decay the pedal reports.
+/// The echoes of both sides fading over three seconds, from the delay time and feedback the pedal reports.
+/// The feedback comes as the time to fade away, or in the short modes (chorus and flanger) as a percentage. Below zero it is inverted.
 private struct Echoes: View {
-    let k: CGFloat, a: Double, b: Double, decay: Double, on: Bool
+    let k: CGFloat, a: Double, b: Double, feedback: String, on: Bool
     var body: some View {
         Canvas { ctx, s in
+            let amount = abs(amount(feedback) ?? 0), percent = feedback.contains("%")
+            func fade(_ n: Int, _ time: Double) -> Double { percent ? pow(min(amount / 100, 1), Double(n - 1)) : pow(10, -3 * Double(n - 1) * time / 1000 / max(amount, 0.05)) }
             let span = 3000.0, mid = s.height / 2, room = mid - 7 * k
+            // Side A above, side B below, and how much time the whole width covers.
+            func note(_ t: String, _ x: CGFloat, _ y: CGFloat) { ctx.draw(Text(t).font(.system(size: 8 * k, weight: .bold)).foregroundColor(glow.opacity(on ? 0.7 : 0.4)), at: CGPoint(x: x, y: y)) }
+            note("A", 9 * k, mid - 10 * k); note("B", 9 * k, mid + 10 * k); note("3 s", s.width - 13 * k, mid)
             func bar(_ t: Double, _ level: Double, _ up: Bool, _ strength: Double) {
-                let h = max(CGFloat(level) * room, 0.8 * k), x = 12 * k + CGFloat(t / span) * (s.width - 22 * k)
+                let h = max(CGFloat(level) * room, 0.8 * k), x = 20 * k + CGFloat(t / span) * (s.width - 46 * k)
                 ctx.fill(Path(CGRect(x: x - 1.3 * k, y: up ? mid - 1 * k - h : mid + 1 * k, width: 2.6 * k, height: h)), with: .color(glow.opacity(strength * (on ? 1 : 0.4))))
             }
             bar(0, 1, true, 1); bar(0, 1, false, 1)
             for (time, up) in [(a, true), (b, false)] where time > 5 {
-                for n in 1...max(1, min(120, Int(span / time))) { let t = Double(n) * time; if t < span { bar(t, 0.9 * pow(10, -3 * (t - time) / 1000 / max(decay, 0.05)), up, 0.8) } }
+                for n in 1...max(1, min(120, Int(span / time))) { let t = Double(n) * time; if t < span { bar(t, 0.9 * fade(n, time), up, 0.8) } }
             }
         }.accessibilityHidden(true)
     }
@@ -352,13 +371,13 @@ struct ReverbPage: View {
                 Rectangle().fill(ink.opacity(0.35)).frame(width: max(1, k)).padding(.vertical, 6 * k)
                 VStack(spacing: 0) {
                     HStack(spacing: 8 * k) {
-                        RackKnobs(model: model, prefix: p, items: [("REVERB TIME", "reverb_time"), ("PRE-DELAY", "pre_delay"), ("MIX", "mix")], size: 62, style: style)
+                        RackKnobs(model: model, prefix: p, items: [("DECAY", "reverb_time"), ("PRE-DELAY", "pre_delay"), ("MIX", "mix")], size: 62, style: style, ends: ["mix": ("DRY", "WET")])
                         RackPick(model: model, k: k, title: "Plate", key: p + "plate_a_b_c", ink: ink).fixedSize()
                     }
                     Spacer(minLength: 0)
                     HStack(spacing: 8 * k) {
-                        RackKnobs(model: model, prefix: p, items: [("BASS", "bass"), ("TREBLE", "treble"), ("WIDTH", "width"), ("BALANCE", "balance"), ("RATE", "mod_rate"), ("DEPTH", "mod_depth")], size: 34, style: style)
-                        RackPick(model: model, k: k, title: "Input filter", key: p + "input_filter", ink: ink).fixedSize()
+                        RackKnobs(model: model, prefix: p, items: [("BASS", "bass"), ("TREBLE", "treble"), ("WIDTH", "width"), ("BALANCE", "balance"), ("MOD RATE", "mod_rate"), ("DEPTH", "mod_depth")], size: 34, style: style, zero: ["bass", "treble", "balance"])
+                        RackPick(model: model, k: k, title: "Low cut", key: p + "input_filter", ink: ink).fixedSize()
                     }
                 }.padding(.vertical, 8 * k)
             }

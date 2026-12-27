@@ -6,5 +6,3 @@ research/__pycache__/
 research/nodes.json
 research/panel.json
 backup/
-# Pictures supplied by the owner (art/import-gear.sh)
-art/images/gear/

@@ -41,7 +41,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 
     /// Developer aid: OX_SNAPSHOT=<folder> saves a picture of every tab and quits.
-    /// With OX_SELFTEST=<runs> it also exercises the controls on the pedal and restores them.
+    /// With OX_SELFTEST=<runs> it also exercises the controls on the pedal and restores them; =pans only the delay's pans.
     func snapshots(of model: OxModel) {
         let env = ProcessInfo.processInfo.environment, folder = env["OX_SNAPSHOT"]
         guard folder != nil || env["OX_SELFTEST"] != nil else { return }
@@ -58,6 +58,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder ?? "")/tab\(i).png"))
             }
             if env["OX_DEMO"] != nil, let folder { await demoChecks(model, folder) }
+            if env["OX_SELFTEST"] == "depth" { await model.depthTest { print($1 ? "OK  " : "FAIL", $0) } }
+            if env["OX_SELFTEST"] == "pans" { await model.panTest { print($1 ? "OK  " : "FAIL", $0) } }
             for run in 0..<(Int(ProcessInfo.processInfo.environment["OX_SELFTEST"] ?? "") ?? 0) {
                 let start = Date(), lines = await model.selfTest(), bad = lines.filter { $0.hasPrefix("FAIL") }
                 print("run \(run + 1): \(bad.count) failures, \(Int(Date().timeIntervalSince(start)))s")
@@ -90,12 +92,23 @@ extension Delegate {
         }
         for i in 0..<22 where part != "clicks" {
             model.setCab(i); model.setMic(0, i % 7); model.setMic(1, (i + 3) % 7)
-            for (key, on) in [("AUX 1/effect_0/axis", i % 2 == 0), ("AUX 2/effect_0/axis", i % 3 == 0), ("AUX 2/out/mute", i % 5 == 4)] where model.controls[key]?.isOn != on { model.set([key], on ? 1 : 0) }
-            try? await Task.sleep(for: .milliseconds(200))
+            for (key, on) in [("AUX 1/effect_0/axis", i % 2 == 0), ("AUX 2/effect_0/axis", i % 3 == 0), ("AUX 2/out/mute", i % 5 == 4), ("AUX 3/effect_0/room_damp", i % 4 != 3)] where model.controls[key]?.isOn != on { model.set([key], on ? 1 : 0) }
+            try? await Task.sleep(for: .milliseconds(400)) // the rug fades in
             let area = NSRect(x: 236, y: v.isFlipped ? 105 : v.bounds.height - 535, width: 770, height: 430)
             guard let rep = v.bitmapImageRepForCachingDisplay(in: area) else { continue }
             v.cacheDisplay(in: area, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/cab\(i).png"))
+        }
+        if part != "clicks" { // the starting screen, which the demo skips
+            for (name, busy) in [("start-loading", true), ("start-failed", false)] {
+                let host = NSHostingView(rootView: Waiting(title: busy ? "Reading the pedal…" : "Couldn't Connect", detail: busy ? "This takes a couple of seconds." : "The port is in use by another app. Retrying…", busy: busy)
+                    .foregroundStyle(Theme.cream).background(Theme.background).environment(\.colorScheme, .dark))
+                host.frame = NSRect(x: 0, y: 0, width: 960, height: 760); host.layoutSubtreeIfNeeded()
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
+            }
         }
         if part != "clicks" { // the footswitch modes don't all need the same room
             let mode = model.footswitchMode
@@ -220,8 +233,9 @@ extension Delegate {
         }
         let was = model.bypassed
         let pedal = strip(3, 122, 286); await click(pedal.x, pedal.y, 1)
+        try? await Task.sleep(for: .milliseconds(250)) // the lever takes a moment
         picture("bypassed")
-        print("click on the footswitch: \(was) -> \(model.bypassed); key window \(window.isKeyWindow), active \(NSApp.isActive)")
+        print("desk main switch: \(was) -> \(model.bypassed), \(model.bypassed == !was ? "right" : "WRONG"); key window \(window.isKeyWindow), active \(NSApp.isActive)")
         await click(right - 57, 48, 7)
         print("click on Save As: \(model.prompt == nil ? "nothing" : "asks")")
         model.prompt = nil
@@ -242,6 +256,21 @@ extension Delegate {
             picture("rack-\(tab.rawValue)")
             print("key rack \(tab.rawValue): knob \(a) -> \(b), choice \(c) -> \(d), power \(e) -> \(f); \(b < a && c != d && e != f ? "right" : "WRONG")")
         }
+        // The delay's pans: linked, moving B moves A the other way; apart, A stays.
+        model.tab = .delay; try? await Task.sleep(for: .milliseconds(250))
+        func pans() -> [Double] { [OxModel.panA, OxModel.panB].map { model.controls[$0]?.normalized ?? -1 } }
+        let p0 = pans(); await drag(628, 422); let p1 = pans(); await click(557, 420, 12); await drag(628, 422); let p2 = pans()
+        print("key delay pans: \(p0) -> \(p1), link off -> \(p2); \(p1[1] < p0[1] && abs(p1[0] + p1[1] - 1) < 1e-6 && p2[1] < p1[1] && p2[0] == p1[0] ? "right" : "WRONG")")
+        let times = [OxModel.timeA, OxModel.timeB].map { model.controls[$0]?.normalized ?? -1 }
+        model.set([OxModel.timeA], 0.5); await drag(452, 300); let t2 = [OxModel.timeA, OxModel.timeB].map { model.controls[$0]?.normalized ?? -1 }
+        print("key delay times, linked: \(times) -> \(t2); \(times[0] == times[1] && t2[1] < 0.5 && abs(t2[0] - t2[1]) < 1e-6 ? "right" : "WRONG")")
+        await click(991, 428, 13); let wave = model.controls["MASTER/effect_2/lfo"]?.index
+        print("key delay LFO: triangle 90 is position \(wave ?? -1); \(wave == 4 ? "right" : "WRONG")")
+        picture("pans")
+        // Times in seconds, as the pedal writes them from one second up: the displays keep their size and the echoes show.
+        for (key, text) in [(OxModel.timeA, "1.16 s"), (OxModel.timeB, "620 ms")] { model.pretend(key, reads: text) }
+        print("key delay echoes: \(milliseconds("1.16 s")) \(milliseconds("420 ms")) \(milliseconds("74.3 ms")) \(milliseconds("1/4")); \(milliseconds("1.16 s") == 1160 && milliseconds("420 ms") == 420 && milliseconds("74.3 ms") == 74.3 && milliseconds("1/4") == 0 ? "right" : "WRONG")")
+        try? await Task.sleep(for: .milliseconds(150)); picture("seconds")
         // In a very large window the strips keep their proportions and stay centred, and the faders still follow the mouse.
         model.tab = .cab; model.togglePresets()
         window.setFrame(NSRect(x: 0, y: 0, width: 1904, height: 1152), display: true); try? await Task.sleep(for: .milliseconds(400))

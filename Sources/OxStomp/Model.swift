@@ -95,7 +95,7 @@ final class OxModel: ObservableObject {
 
     enum Tab: String, CaseIterable { case cab = "Cab & Mics", eq = "EQ", comp = "Compressor", delay = "Delay", reverb = "Reverb", pedal = "Assign" }
     enum EQTarget: String, CaseIterable {
-        case master = "Master", mic1 = "Mic 1", mic2 = "Mic 2", room = "Room"
+        case mic1 = "Mic 1", mic2 = "Mic 2", room = "Room", master = "Master" // in the mixer's order
         var prefixes: [String] {
             switch self {
             case .master: return ["MASTER/effect_0/"]
@@ -374,14 +374,40 @@ final class OxModel: ObservableObject {
 
     // MARK: Changes made by the user
 
+    static let panA = "MASTER/effect_2/pan_a", panB = "MASTER/effect_2/pan_b", panLink = "MASTER/effect_2/pan_link"
+    /// Controls of the delay that the pedal changes by itself after another one is written. It doesn't announce that
+    /// to the client that wrote, so they are read back. Each mode has its own longest time, and linked times move together.
+    static let followers: [String: [String]] = {
+        let p = "MASTER/effect_2/", times = [timeA, timeB], pans = [panA, panB]
+        return [panLink: pans, panA: pans, timeLink: times, times[0]: times, times[1]: times,
+                p + "mode": times + [p + "recirc", p + "rate", p + "depth"], p + "sync": times + [p + "rate"], p + "rate": [p + "depth"]] // with the rate off, the depth reads "--"
+    }()
+    static let timeA = "MASTER/effect_2/delay_a", timeB = "MASTER/effect_2/delay_b", timeLink = "MASTER/effect_2/link"
+    /// With the delay's pan link on, the pedal mirrors Pan A in Pan B, and ignores whatever is sent to B without saying so.
+    private func mirror(of key: String) -> String? {
+        guard key == Self.panA || key == Self.panB, controls[Self.panLink]?.isOn == true else { return nil }
+        return key == Self.panA ? Self.panB : Self.panA
+    }
+
     func setEditing(_ keys: [String], _ on: Bool) {
+        var keys = keys + keys.compactMap(mirror)
+        if controls[Self.timeLink]?.isOn == true, keys.contains(where: { $0 == Self.timeA || $0 == Self.timeB }) { keys += [Self.timeA, Self.timeB] }
         if on { editing.formUnion(keys) } else { editing.subtract(keys); dirty.formUnion(keys); changed(0, "") }
     }
 
     /// Writes one value to every linked control. Only the latest value of each is kept while sending.
     func set(_ keys: [String], _ value: Double) {
         let v = min(max(value, 0), 1)
-        for k in keys where controls[k] != nil { controls[k]!.normalized = v; outbox[k] = v }
+        for k in keys where controls[k] != nil {
+            let old = controls[k]?.normalized
+            controls[k]!.normalized = v
+            if let old, k == Self.timeA || k == Self.timeB, controls[Self.timeLink]?.isOn == true, let a = controls[Self.timeA]?.normalized, let b = controls[Self.timeB]?.normalized {
+                // Linked times move together and keep their proportion. Only A is sent: the official app doesn't let B be moved either.
+                func follow(_ other: Double) -> Double { old < 1e-4 ? v : min(other * v / old, 1) }
+                if k == Self.timeA { controls[Self.timeB]!.normalized = follow(b) } else { controls[Self.timeA]!.normalized = follow(a) }
+                outbox[Self.timeA] = controls[Self.timeA]!.normalized
+            } else if let other = mirror(of: k) { controls[other]?.normalized = 1 - v; outbox[Self.panA] = k == Self.panA ? v : 1 - v } else { outbox[k] = v }
+        }
         edited = true
         guard !sending else { return }
         sending = true
@@ -391,6 +417,7 @@ final class OxModel: ObservableObject {
                 outbox[key] = nil
                 guard let path = controls[key]?.path else { continue }
                 await attempt { try await c.set(.engine, path + "/normalized_value", v) }
+                if outbox[key] == nil, let others = Self.followers[key] { dirty.formUnion(others.filter { controls[$0] != nil }); changed(0, "") }
             }
         }
     }
@@ -608,6 +635,7 @@ extension OxModel {
         }
         setBypass(false); check("bypass off opens the output", await until { !bypassed && muted() == false })
         setBypass(true); check("bypass on mutes the output", await until { bypassed && muted() == true })
+        await panTest(check)
         await saveTest(check)
         await assignTest(check)
         if let p = all.first(where: { $0.id == preset0 }) { load(p); await settle(600) }
@@ -633,6 +661,87 @@ extension OxModel {
         notices.dropFirst(shown0).filter { !surprises.contains($0) }.forEach { log.append("     expected warning: \($0)") }
         if Self.tracing { log.append("     foreign \(client?.foreignFrames ?? 0) damaged \(client?.damagedFrames ?? 0) events by port: \(eventTally.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })") }
         return log
+    }
+
+    /// Turns the delay's modulation depth with the rate off and on, and puts both back. It touches nothing else.
+    func depthTest(_ check: (String, Bool) -> Void) async {
+        let rate = "MASTER/effect_2/rate", depth = "MASTER/effect_2/depth", before = [rate, depth].map { controls[$0]?.normalized ?? 0 }, shown0 = notices.count
+        func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func pedal(_ key: String) async -> (Double, String) {
+            guard let c = client, let path = controls[key]?.path, let p = try? await c.node(.engine, path).properties else { return (-1, "?") }
+            return (p["normalized_value"] as? Double ?? -1, p["string_value"] as? String ?? "?")
+        }
+        for r in [0, 0.5] {
+            set([rate], r); await pause(500)
+            for target in [0.25, 0.6, 1.0] {
+                setEditing([depth], true); for i in 1...20 { set([depth], target * Double(i) / 20); await pause(8) }; setEditing([depth], false); await pause(500)
+                let there = await pedal(depth), speed = await pedal(rate)
+                check("rate \(speed.1), depth to \(target): pedal \(there.0) \"\(there.1)\", window \(controls[depth]?.normalized ?? -1) \"\(controls[depth]?.shown ?? "")\"", abs(there.0 - target) < 0.01 && controls[depth]?.text == there.1)
+            }
+        }
+        set([rate], 0); await pause(500); let last = await pedal(depth).1; check("rate off again: window reads \"\(controls[depth]?.shown ?? "")\"", controls[depth]?.text == last)
+        set([rate], before[0]); await pause(300); set([depth], before[1]); await pause(500)
+        let a = await pedal(rate), b = await pedal(depth)
+        check("restored: rate \(a.1), depth \(b.1)", abs(a.0 - before[0]) < 1e-4 && abs(b.0 - before[1]) < 1e-4); check("no warnings", notices.count == shown0)
+    }
+
+    /// For the demo checks, which have no pedal to write a value's text.
+    func pretend(_ key: String, reads text: String) { controls[key]?.text = text }
+
+    /// Moves the delay's pans and times, linked and apart, and puts them back. It touches nothing else.
+    func panTest(_ check: (String, Bool) -> Void) async {
+        let keys = [Self.panA, Self.panB, Self.panLink], before = keys.map { controls[$0]?.normalized ?? 0 }, shown0 = notices.count
+        func drag(_ key: String, to target: Double) async {
+            let from = controls[key]?.normalized ?? 0
+            setEditing([key], true)
+            for i in 1...40 { set([key], from + (target - from) * Double(i) / 40); try? await Task.sleep(for: .milliseconds(8)) }
+            setEditing([key], false); try? await Task.sleep(for: .milliseconds(600))
+        }
+        /// Both on the pedal and in the window.
+        func at(_ a: Double, _ b: Double) async -> Bool {
+            for (key, want) in [(Self.panA, a), (Self.panB, b)] {
+                guard let c = client, let mine = controls[key], let p = try? await c.node(.engine, mine.path).properties, let there = p["normalized_value"] as? Double else { return false }
+                if abs(there - want) > 0.002 || abs(mine.normalized - want) > 0.002 || mine.text != p["string_value"] as? String { return false }
+            }
+            return true
+        }
+        set([Self.panLink], 1); try? await Task.sleep(for: .milliseconds(400))
+        for (key, target) in [(Self.panB, 0.25), (Self.panA, 0.1), (Self.panB, 0.6)] {
+            await drag(key, to: target); let a = key == Self.panA ? target : 1 - target
+            check("linked: \(key.suffix(5)) moves both, mirrored", await at(a, 1 - a))
+        }
+        set([Self.panLink], 0); try? await Task.sleep(for: .milliseconds(400))
+        await drag(Self.panB, to: 0.9); check("apart: pan B moves alone", await at(0.4, 0.9))
+        await drag(Self.panA, to: 0.2); check("apart: pan A moves alone", await at(0.2, 0.9))
+        set([Self.panLink], 1); try? await Task.sleep(for: .milliseconds(600))
+        let a = controls[Self.panA]?.normalized ?? -1, b = controls[Self.panB]?.normalized ?? -1
+        check("linking again: the window shows what the pedal did (A \(a), B \(b))", await at(a, b))
+        set([Self.panLink], 0); try? await Task.sleep(for: .milliseconds(300))
+        for (k, v) in zip(keys, before) { set([k], v); try? await Task.sleep(for: .milliseconds(300)) }
+        var same = await at(before[0], before[1])
+        if let c = client, let p = controls[Self.panLink]?.path { let link = try? await c.node(.engine, p).properties["normalized_value"] as? Double; same = same && link == before[2] }
+        check("pans restored", same)
+        let timeKeys = [Self.timeA, Self.timeB, Self.timeLink], times0 = timeKeys.map { controls[$0]?.normalized ?? 0 }
+        func matches() async -> Bool { // window and pedal agree on both times
+            for key in [Self.timeA, Self.timeB] {
+                guard let c = client, let mine = controls[key], let p = try? await c.node(.engine, mine.path).properties, let there = p["normalized_value"] as? Double, abs(there - mine.normalized) < 1e-4, mine.text == p["string_value"] as? String else { return false }
+            }
+            return true
+        }
+        func times() -> String { "A \(controls[Self.timeA]?.shown ?? "?"), B \(controls[Self.timeB]?.shown ?? "?")" }
+        set([Self.timeLink], 1); try? await Task.sleep(for: .milliseconds(400))
+        await drag(Self.timeB, to: 0.3); check("times linked: B to 0.30 (\(times()))", await matches() && abs((controls[Self.timeB]?.normalized ?? -1) - 0.3) < 0.01)
+        await drag(Self.timeA, to: 0.5); check("times linked: A to 0.50 (\(times()))", await matches() && abs((controls[Self.timeA]?.normalized ?? -1) - 0.5) < 0.01)
+        set([Self.timeLink], 0); try? await Task.sleep(for: .milliseconds(400))
+        await drag(Self.timeB, to: 0.2); check("times apart: only B moves (\(times()))", await matches() && abs((controls[Self.timeA]?.normalized ?? -1) - 0.5) < 0.01)
+        set([Self.timeLink], 1); try? await Task.sleep(for: .milliseconds(600)); check("linking times again (\(times()))", await matches())
+        await drag(Self.timeA, to: 0.4); check("times linked, not equal: A to 0.40 (\(times()))", await matches() && abs((controls[Self.timeB]?.normalized ?? -1) - 0.16) < 0.01)
+        await drag(Self.timeB, to: 0.25); check("times linked, not equal: B to 0.25 (\(times()))", await matches() && abs((controls[Self.timeB]?.normalized ?? -1) - 0.25) < 0.01)
+        set([Self.timeLink], 0); try? await Task.sleep(for: .milliseconds(300))
+        for (k, v) in zip(timeKeys, times0) { set([k], v); try? await Task.sleep(for: .milliseconds(300)) }
+        var back = true
+        for (key, v) in zip(timeKeys, times0) { if let c = client, let path = controls[key]?.path { let now = try? await c.node(.engine, path).properties["normalized_value"] as? Double; if abs((now ?? -1) - v) > 1e-4 { back = false } } }
+        check("times restored (\(times()))", back); check("no warnings", notices.count == shown0)
     }
 
     /// Assigns other presets to every position and every footswitch rig, then puts them back.

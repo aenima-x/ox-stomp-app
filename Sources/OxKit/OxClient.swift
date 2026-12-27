@@ -169,7 +169,7 @@ public final class OxClient: @unchecked Sendable {
     private func request(_ service: Service, _ path: String, _ action: Action, body: Any?, recursive: Bool = false, timeout: Double = 1.5) async throws -> Incoming {
         // Loading a preset or saving over one twice gives the same result; creating, renaming and deleting don't.
         let repeatable = action != .post || path == WritePolicy.presetLoad || path == WritePolicy.presets + "/save"
-        return try await Self.persist(tries: repeatable ? 4 : 1, note: { Log.add("\(action) \(service) \(path): \($0)") }) {
+        return try await Self.persist(tries: repeatable ? 6 : 1, note: { Log.add("\(action) \(service) \(path): \($0)") }) {
             try await self.requestOnce(service, path, action, body: body, recursive: recursive, timeout: timeout)
         }
     }

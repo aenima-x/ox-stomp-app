@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Copies the owner's cabinet, microphone and studio pictures into art/images/gear under the pedal's ids.
-# Usage: art/import-gear.sh <folder>. The result is git-ignored; without it the app draws its own renders.
+# Usage: art/import-gear.sh <folder>. The result is in the repository while that is private; without it the app draws its own renders.
 set -e
 src="${1:?folder with the pictures}"; out="${0:A:h}/images/gear"
 typeset -A cabs=(
@@ -16,6 +16,7 @@ typeset -A close=(421 dyn421 57 dyn57 414 cond414 160 rib160 121 rib121 67 cond6
 typeset -A front=(421 dyn_421 57 dyn_57 414 con_414 160 rib_160 121 rib_121 67 con_67 84 rib_84 man conman direct direct_box)
 mkdir -p "$out"
 cp "$src/background_2x.png" "$out/studio.png"
+if [[ -f "$src/studio_610_damp@2x.png" ]]; then cp "$src/studio_610_damp@2x.png" "$out/rug.png"; fi # shown while the room is damped
 for id file in ${(kv)cabs}; do cp "$src/$file@2x.png" "$out/cab_$id.png"; done
 for id file in ${(kv)close}; do for n in 1 2; do
   cp "$src/mic_${n}_$file@2x.png" "$out/set${n}_$id.png"; cp "$src/mic_${n}_${file}_off_axis@2x.png" "$out/set${n}_${id}_off.png"

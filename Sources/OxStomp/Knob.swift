@@ -37,29 +37,42 @@ struct Knob: View {
     var size: CGFloat = 58
     var centered = false
     var pan = false // reads L, C or R, and catches at the centre
+    var catches = false // at the centre, where it means zero
+    var ends: (String, String)? = nil // what its two ends mean
+    var idle: String? = nil // why it does nothing, shown dimmed while the pedal gives it no value ("--")
     var name: String? = nil // in full, where the label is short or missing
     var style: KnobStyle? = nil
     @StateObject private var drag = KnobDrag()
 
     var body: some View {
         if let c = model.controls[keys[0]] {
+            let off = idle != nil && c.shown == "--", reading = off ? idle! : pan ? c.side : c.shown
             VStack(spacing: style != nil ? 0 : size < 40 ? 2 : 5) {
                 if !label.isEmpty { Text(label).font(style.map { .system(size: 10.5 * $0.scale, weight: .bold, design: .rounded) } ?? Theme.label(size < 30 ? 10 : 11)).foregroundStyle(style?.ink ?? Theme.dim).lineLimit(1).fixedSize() }
-                KnobFace(value: c.normalized, centered: centered, style: style).frame(width: size + 16, height: size + 16)
+                KnobFace(value: c.normalized, centered: centered, style: style).opacity(off ? 0.45 : 1).frame(width: size + 16, height: size + 16)
                     .overlay(DragSurface(
                         began: { drag.value = model.controls[keys[0]]?.normalized ?? 0; model.setEditing(keys, true) },
                         moved: { dx, dy, fine in
                             drag.value = min(max(drag.value + Double(dx + dy) / 190 * (fine ? 0.15 : 1), 0), 1)
-                            model.set(keys, pan && !fine && abs(drag.value - 0.5) < 0.015 ? 0.5 : drag.value)
+                            model.set(keys, (pan || catches) && !fine && abs(drag.value - 0.5) < 0.015 ? 0.5 : drag.value)
                         },
                         ended: { model.setEditing(keys, false) }))
                     .help((name.map { $0 + ". " } ?? "") + "Drag up or down. Hold Option for fine control.")
-                Text(pan ? c.side : c.shown).font(.system(size: (style == nil && size < 30 ? 9.5 : 11) * (style?.scale ?? 1), weight: style == nil ? .medium : .semibold, design: .monospaced)).foregroundStyle(style?.ink ?? Theme.cream).lineLimit(1).fixedSize()
+                Text(reading).font(.system(size: (style == nil && size < 30 ? 9.5 : 11) * (style?.scale ?? 1), weight: style == nil ? .medium : .semibold, design: .monospaced)).foregroundStyle(style?.ink ?? Theme.cream).opacity(off ? 0.6 : 1).lineLimit(1).fixedSize()
+                    .frame(minWidth: ends == nil ? nil : size + 16)
+                    .overlay(alignment: .topLeading) { end(ends?.0, .leading) }.overlay(alignment: .topTrailing) { end(ends?.1, .trailing) }
             }
             .frame(minWidth: size + (size < 30 ? 14 : 18))
-            .accessibilityElement(children: .ignore).accessibilityLabel(name ?? label).accessibilityValue(pan ? c.side : c.shown)
+            .accessibilityElement(children: .ignore).accessibilityLabel(name ?? label).accessibilityValue(reading)
             .accessibilityAdjustableAction { model.set(keys, c.normalized + ($0 == .increment ? 0.02 : -0.02)) }
         }
+    }
+
+    /// Under the end of the scale, beside the value.
+    private func end(_ text: String?, _ side: HorizontalAlignment) -> some View {
+        let k = style?.scale ?? 1
+        return Text(text ?? "").font(.system(size: 7.5 * k, weight: .bold, design: .rounded)).foregroundStyle((style?.ink ?? Theme.dim).opacity(0.75)).fixedSize().offset(y: -5 * k)
+            .alignmentGuide(side) { $0.width / 2 - (side == .leading ? 1 : -1) * size * 0.14 }
     }
 }
 

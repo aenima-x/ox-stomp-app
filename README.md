@@ -32,6 +32,7 @@ It doesn't update firmware, register the pedal, or manage preset folders.
 |---|---|
 | ![Equalizer page: a curve with a point for each band](docs/eq.jpg) | ![Compressor page: a rack unit with four knobs and a meter](docs/compressor.jpg) |
 | ![Delay page: a blue rack unit with a red display](docs/delay.jpg) | ![Reverb page: a grey rack unit with a meter](docs/reverb.jpg) |
+| ![Assign page: RIG knob and footswitches](docs/assign.jpg) | |
 
 ## Requirements
 

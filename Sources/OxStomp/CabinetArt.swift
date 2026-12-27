@@ -38,10 +38,21 @@ enum Art {
     static let room: [(id: String, pair: Bool)] = [("414", true), ("121", true), ("67", false), ("67", false), ("84", false), ("121", false)]
 }
 
+/// The pedal's logo in one colour. It is the owner's picture, so it may not be there.
+struct Logo: View {
+    let color: Color, width: CGFloat
+    var body: some View {
+        if let logo = Art.gear("logo") {
+            Image(nsImage: logo).renderingMode(.template).resizable().interpolation(.high).scaledToFit().foregroundStyle(color).frame(width: width).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
 /// The selected cabinet in the studio, with both mics in front of it.
 struct CabinetScene: View {
     struct Mic { var index: Int, offAxis: Bool, muted: Bool }
     let cab: String, mics: [Mic]
+    var rug = false // a rug under the gear, while the room is damped
     private let aspect = 2.8, micScale = 1.5 // mics are drawn larger than life, or they would be hard to tell apart
 
     var body: some View {
@@ -51,7 +62,7 @@ struct CabinetScene: View {
         .clipShape(RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.09)))
         .allowsHitTesting(false) // the picture is larger than its frame, and clipping alone would leave the hidden part taking clicks
-        .accessibilityElement().accessibilityLabel("Cabinet: \(Gear.cab(cab))")
+        .accessibilityElement().accessibilityLabel("Cabinet: \(Gear.cab(cab))" + (rug ? ", on a rug" : ""))
     }
 
     /// Every layer is a full picture of the same shot, so they are simply stacked.
@@ -66,6 +77,7 @@ struct CabinetScene: View {
                 Theme.well
                 if w < g.size.width { ForEach([-1.0, 1.0], id: \.self) { layer(studio).scaleEffect(x: -1).position(x: x + $0 * (w - 0.5), y: y) } }
                 layer(studio).position(x: x, y: y)
+                if let image = Art.gear("rug") { layer(image).opacity(rug ? 1 : 0).animation(.easeInOut(duration: 0.25), value: rug).position(x: x, y: y) }
                 // The cabinet's shadow reaches the picture's edge, so it is faded out before it.
                 layer(picture).mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 0.98)], startPoint: .leading, endPoint: .trailing)).position(x: x, y: y)
                 ForEach(mics.indices, id: \.self) { i in
@@ -131,13 +143,4 @@ struct MicPortrait: View {
         .saturation(muted ? 0 : 1).overlay { if muted { RoundedRectangle(cornerRadius: 9).fill(.black.opacity(0.55)) } }.accessibilityHidden(true)
     }
     private func picture(_ i: NSImage) -> some View { Image(nsImage: i).resizable().interpolation(.high).scaledToFill().frame(width: width, height: height - 8).shadow(color: .black.opacity(0.5), radius: 4, x: 2, y: 4) }
-}
-
-/// What the selected cabinet really is, over its picture.
-struct GearCaption: View {
-    let gear: Gear.Cab
-    var body: some View {
-        Text(gear.about).font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.cream).lineLimit(1).minimumScaleFactor(0.8)
-            .padding(.horizontal, 9).padding(.vertical, 5).background(Capsule().fill(.black.opacity(0.6))).padding(10).allowsHitTesting(false)
-    }
 }

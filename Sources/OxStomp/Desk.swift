@@ -126,6 +126,11 @@ private struct MasterStrip: View {
     @ObservedObject var model: OxModel
     let k: CGFloat
 
+    /// One of the main switch's two positions, darker when the lever points at it.
+    private func position(_ text: String, _ here: Bool) -> some View {
+        Text(text).font(.system(size: 10 * k, weight: .heavy, design: .rounded)).tracking(0.6 * k).foregroundStyle(Color(white: 0.1).opacity(here ? 1 : 0.38)).fixedSize()
+    }
+
     private func power(_ label: String, _ key: String, _ tab: OxModel.Tab) -> some View {
         EffectKey(k: k, label: label.uppercased(), name: label, on: model.controls[key]?.isOn == true, showing: model.tab == tab) { model.set([key], $0 ? 1 : 0) } show: { model.tab = tab }
     }
@@ -137,14 +142,18 @@ private struct MasterStrip: View {
                 Spacer(minLength: 0)
                 VStack(spacing: 0) {
                     Button { model.setBypass(!model.bypassed) } label: {
-                        VStack(spacing: 5 * k) {
+                        VStack(spacing: 4 * k) {
                             Lamp(on: !model.bypassed, size: 10 * k, color: Theme.red).padding(1.5 * k).background(Circle().fill(Color(white: 0.13)))
-                            Footswitch().frame(width: 46, height: 46).scaleEffect(k).frame(width: 46 * k, height: 46 * k)
-                            Text(model.bypassed ? "Bypassed" : "Active").font(.system(size: 10.5 * k, weight: .bold, design: .rounded)).foregroundStyle(Color(white: 0.13)).fixedSize()
-                        }.frame(width: 70 * k).contentShape(Rectangle())
+                            position("ACTIVE", !model.bypassed)
+                            BatSwitch(up: !model.bypassed, k: k)
+                            position("BYPASS", model.bypassed)
+                        }.frame(width: 80 * k).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help(model.bypassed ? "Turn the pedal on" : "Bypass the pedal")
-                    .accessibilityLabel("Pedal").accessibilityValue(model.bypassed ? "Bypassed" : "Active")
+                    .accessibilityLabel("Pedal").accessibilityValue(model.bypassed ? "Bypassed" : "Active").accessibilityAddTraits(.isToggle)
+                    Spacer(minLength: 0)
+                    // Printed on the metal, in the pedal's brown.
+                    Logo(color: Color(red: 0.36, green: 0.215, blue: 0.12), width: 96 * k).shadow(color: .white.opacity(0.35), radius: 0, y: 0.6 * k)
                     Spacer(minLength: 0)
                     VStack(spacing: 4 * k) {
                         HStack(spacing: 0) {
@@ -159,6 +168,58 @@ private struct MasterStrip: View {
             }.padding(.horizontal, 10 * k).padding(.top, 10 * k).padding(.bottom, 8 * k)
             Scribble(text: "Master", k: k)
         }
+    }
+}
+
+/// A chrome toggle switch with a bat lever, like an amplifier's power switch. The lever points at the position it is in.
+private struct BatSwitch: View {
+    let up: Bool, k: CGFloat
+    static let size = CGSize(width: 50, height: 74)
+
+    private struct Hexagon: Shape {
+        func path(in r: CGRect) -> Path {
+            Path { p in
+                p.addLines((0..<6).map { let a = Double($0) * .pi / 3; return CGPoint(x: r.midX + r.width / 2 * cos(a), y: r.midY + r.width / 2 * sin(a)) })
+                p.closeSubpath()
+            }
+        }
+    }
+    /// Thin where it leaves the bushing at the bottom, thick and round at the tip.
+    private struct Bat: Shape {
+        func path(in r: CGRect) -> Path {
+            let tip = r.width / 2, neck = r.width * 0.27
+            return Path { p in
+                p.move(to: CGPoint(x: r.midX - neck, y: r.maxY))
+                p.addLine(to: CGPoint(x: r.minX, y: r.minY + tip))
+                p.addArc(center: CGPoint(x: r.midX, y: r.minY + tip), radius: tip, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                p.addLine(to: CGPoint(x: r.midX + neck, y: r.maxY))
+                p.addArc(center: CGPoint(x: r.midX, y: r.maxY), radius: neck, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
+            }
+        }
+    }
+
+    var body: some View {
+        let chrome = LinearGradient(stops: [.init(color: Color(white: 0.30), location: 0), .init(color: Color(white: 0.72), location: 0.16), .init(color: .white, location: 0.34), .init(color: Color(white: 0.80), location: 0.48),
+                                            .init(color: Color(white: 0.34), location: 0.66), .init(color: Color(white: 0.58), location: 0.86), .init(color: Color(white: 0.24), location: 1)], startPoint: .leading, endPoint: .trailing)
+        let length = 36 * k
+        ZStack {
+            // Washer, nut and the bushing the lever comes out of.
+            Circle().fill(LinearGradient(colors: [Color(white: 0.93), Color(white: 0.56)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(Circle().strokeBorder(.black.opacity(0.45), lineWidth: 0.7 * k)).frame(width: 40 * k, height: 40 * k).shadow(color: .black.opacity(0.5), radius: 2.5 * k, x: 1.2 * k, y: 2 * k)
+            Hexagon().fill(AngularGradient(colors: [0.62, 0.42, 0.70, 0.95, 0.80, 0.50, 0.62].map { Color(white: $0) }, center: .center))
+                .overlay(Hexagon().stroke(.black.opacity(0.55), lineWidth: 0.8 * k)).frame(width: 32 * k, height: 32 * k).shadow(color: .black.opacity(0.45), radius: 1 * k, y: 1 * k)
+            Circle().fill(LinearGradient(colors: [Color(white: 0.45), Color(white: 0.85)], startPoint: .top, endPoint: .bottom)).frame(width: 19 * k, height: 19 * k)
+            Circle().fill(RadialGradient(colors: [.black, Color(white: 0.16)], center: .center, startRadius: 2 * k, endRadius: 8 * k)).frame(width: 15 * k, height: 15 * k)
+            // Turned over through its middle, it is seen end on halfway, as a real lever is.
+            Bat().fill(chrome)
+                .overlay(Bat().fill(LinearGradient(stops: [.init(color: .white.opacity(0.35), location: 0), .init(color: .clear, location: 0.3), .init(color: .black.opacity(0.45), location: 1)], startPoint: .top, endPoint: .bottom)))
+                .overlay(Bat().stroke(.black.opacity(0.6), lineWidth: 0.7 * k))
+                .frame(width: 14 * k, height: length).offset(y: -length / 2 + 2 * k)
+                .frame(width: Self.size.width * k, height: Self.size.height * k)
+                .scaleEffect(y: up ? 1 : -1).shadow(color: .black.opacity(0.55), radius: 2 * k, x: 2.5 * k, y: 2.5 * k)
+                .animation(.easeInOut(duration: 0.12), value: up)
+        }
+        .frame(width: Self.size.width * k, height: Self.size.height * k)
     }
 }
 

@@ -24,7 +24,7 @@ The app is driven by environment variables. A debug binary has no bundle, so it 
 
 ```bash
 B="$(swift build --show-bin-path)/OxStomp"
-OX_ART=$PWD/art/images OX_SELFTEST=1 "$B"                                            # value = number of runs
+OX_ART=$PWD/art/images OX_SELFTEST=1 "$B"                                            # value = number of runs, or pans (the delay's pans and times) or depth (its rate and depth)
 OX_ART=$PWD/art/images OX_DEMO=research/nodes.json OX_SNAPSHOT=/tmp/shots "$B"       # no pedal; the folder must exist
 ```
 
@@ -61,6 +61,9 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 - `write(…)` wraps preset and rig operations: it waits for pending knob writes, then reloads. `attempt` turns errors into the red `notice` and re-reads the pedal.
 - Bypass works by muting outputs, and the mutes are saved with a preset. `withOutputOpen` therefore leaves bypass briefly while saving; saving any other way produces a preset that loads silent. Loading also un-mutes the output in bypass, which `load` corrects.
 - The compressor has no power control. Its meter switch does that job, as on a real 1176: OFF is off, the other positions are on (`setCompressor`).
+- With the delay's `pan_link` on, the pedal mirrors `pan_a` in `pan_b` and silently ignores writes to `pan_b`. `set` sends those to `pan_a` instead (`mirror(of:)`). With `link` on, the two times move together, keeping their proportion, and only `delay_a` is sent, as the official app only lets A be moved. The pedal doesn't announce such side effects to the client that wrote, so `followers` lists what to read back.
+- With the delay's `rate` at OFF, `depth` can be written but reads "--" and has no effect.
+- The delay's `recirc` and `mix` run from -100 % to +100 %, with zero at the centre.
 - `edited` is tracked by the app, because the pedal's own dirty flag is also set by bypass. `settledAt` suppresses changes caused by loading or saving.
 - Stored preset names carry metadata: `000000_<title>_cab<n>_mic<a>_mic<b>`. Use `Preset.clean` and `Preset.stored`.
 
@@ -77,7 +80,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 ## Artwork
 
-Cabinets and microphones are the project's own 3D models: `art/scene.metal` (path tracer) and `art/render.swift` (scene parameters), rendered to HEIC in `art/images`, with `layout.json` placing the mics. Don't add Universal Audio artwork or brand logos. Rendering everything takes several minutes of GPU; the last argument renders only matching names:
+Cabinets and microphones are the project's own 3D models: `art/scene.metal` (path tracer) and `art/render.swift` (scene parameters), rendered to HEIC in `art/images`, with `layout.json` placing the mics. Don't add Universal Audio artwork or brand logos to these renders. Rendering everything takes several minutes of GPU; the last argument renders only matching names:
 
 ```bash
 swiftc -O "$PWD/art/render.swift" -o /tmp/render     # absolute path: it finds scene.metal next to its source
@@ -85,7 +88,7 @@ swiftc -O "$PWD/art/render.swift" -o /tmp/render     # absolute path: it finds s
 /tmp/render /tmp/draft 40 1 cab_4x12                 # quick draft: samples, scale, name filter
 ```
 
-`art/import-gear.sh <folder>` copies the owner's own set of pictures into `art/images/gear`, which is git-ignored. When present, `CabinetScene` and `MicPortrait` use it; otherwise they fall back to the renders above. All its layers share one camera and are stacked without any placement data.
+`art/import-gear.sh <folder>` copies the owner's own set of pictures into `art/images/gear`. They are in the repository only because it is private: most look like Universal Audio material, so before making it public again take them out of the history too, not just of the last commit. When present, `CabinetScene` and `MicPortrait` use it; otherwise they fall back to the renders above. All its layers share one camera and are stacked without any placement data. `rug.png` goes under the gear while the room's Damp is on. `logo.png`, a mask taken from a photo of the pedal, is printed on the desk's master strip and shown on the starting screen; it is Universal Audio's trademark. The screenshots in `docs/` show it, so retake them without it before making the repository public.
 
 `art/images/desk` has the console's fader and buttons, designed by the owner and part of the repository. Each button picture holds both states, off above and on below. The metal and wood in `Materials.swift` are computed.
 
@@ -93,4 +96,4 @@ swiftc -O "$PWD/art/render.swift" -o /tmp/render     # absolute path: it finds s
 
 ## Repository
 
-The GitHub repository is public. Data read from the pedal contains its identifier, so `research/nodes.json`, `research/panel.json` and `backup/` are ignored, and scripts must look the device id up instead of hard-coding it.
+The GitHub repository is private since December 2026; it was public before, and may be again. Data read from the pedal contains its identifier, so `research/nodes.json`, `research/panel.json` and `backup/` are ignored, and scripts must look the device id up instead of hard-coding it.
