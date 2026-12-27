@@ -70,7 +70,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 ## Windows and Linux (`desktop/`)
 
-A second app in Electron and TypeScript, in progress; the Mac app stays as it is. It does everything the Mac app does; the installers are missing, and it hasn't been tried on Windows.
+A second app in Electron and TypeScript, in progress; the Mac app stays as it is. It does everything the Mac app does; on Windows it has only been tried reading (Windows 10, installed app and `check:pedal`).
 
 ```bash
 cd desktop && npm install
@@ -80,9 +80,12 @@ npm run check:model    # the model's self-test against a simulated pedal (src/ch
 npm run check:pedal    # reads a real pedal, writes nothing
 npm run selftest       # drives a real pedal through the model and restores it; add parts (controls, delay, depth, presets, rigs) or `read`
 npm run check:ui       # uses the page with mouse events and recorded data (research/nodes.json); pictures in out/shots; add parts (console, eq, rack, presets, assign, sizes)
+npm run package        # the installers, in desktop/dist; add linux or win for one
 npm start              # the app; OX_DEMO=../research/nodes.json shows recorded data instead of a pedal
 ```
 
+- `package.ts` makes the installers from any system (tried from macOS): AppImage and `.deb` for Linux, a per-user one for Windows, none of them signed. It lists what goes in and stops if anything else does, because `out/` also has pictures and a pedal's data. The version is the one in `package.json`, apart from the Mac app's.
+- The `.deb` installs `linux/70-ox-stomp.rules`, which gives the port to whoever is at the computer, so it needs no group. The AppImage does need it. `icon.png` is `art/AppIcon.icns` without its margin.
 - `src/kit` is OxKit translated: `cobs.ts`, `message.ts`, `policy.ts`, `client.ts`. `policy.ts` repeats `WritePolicy`: change both lists together, with an expectation in each app's checks.
 - `src/app/model.ts` is OxModel translated, and `src/check/selftest.ts` its self-test. It runs outside the page and replaces `state` on every change; what belongs to the window (tab, questions, search) isn't in it. `src/app/controls.ts` has no imports from Node, so the page can use it.
 - Unlike the Mac app, the model reads back every control it writes, so that its text is never stale.
@@ -94,9 +97,9 @@ npm start              # the app; OX_DEMO=../research/nodes.json shows recorded 
 - The pictures come from `art/images`; the build copies them. Fonts are bundled, in place of Apple's.
 - On Linux, pictures of a hidden window are out of date, so `OX_SNAPSHOT` shows it. Without `OX_PART` it only takes a picture of each page and touches nothing.
 - The self-test writes `out/before-selftest.json` first, and ignores Ctrl-C until the pedal is restored. The simulated pedal only does what the notes above say; it proves nothing about the real one.
-- The port is read with the `serialport` module, outside the page. Don't go back to Web Serial: on macOS it lost bytes of long answers (about 1 in 15 reads of `/panel/emperor_state`) with every option tried, while the Mac app lost none in 300. In plain Node on macOS, though not inside Electron, the module needs a timer to notice new data (`NodePort.open`); `check:pedal` measures both ways. Linux doesn't need it (tested on Linux Mint 27, in Node and in Electron); Windows hasn't been tried.
+- The port is read with the `serialport` module, outside the page. Don't go back to Web Serial: on macOS it lost bytes of long answers (about 1 in 15 reads of `/panel/emperor_state`) with every option tried, while the Mac app lost none in 300. In plain Node on macOS, though not inside Electron, the module needs a timer to notice new data (`NodePort.open`); `check:pedal` measures both ways. Linux doesn't need it (tested on Linux Mint 27, in Node and in Electron) nor does Windows 10.
 - On Linux the module doesn't notice that the pedal was unplugged, so `NodePort` watches for the port's file to disappear. After plugging it back, the first handshake may go unanswered: try again.
-- On Linux the user must be in the port's group (`dialout`). ModemManager leaves the pedal alone.
+- On Linux the user must be in the port's group (`dialout`), unless the `.deb` is installed. ModemManager leaves the pedal alone.
 - Electron's installer needs a processor with AVX2; on an older one, unzip Electron from `~/.cache/electron` into `node_modules/electron/dist` and write `electron` in `node_modules/electron/path.txt`. Electron itself runs.
 - Path numbers are `BigInt`, because the pedal chooses them and they are 64-bit.
 - Node runs the TypeScript sources directly, so use only syntax that can be erased (no `enum`, no parameter properties) and import with the `.ts` extension.

@@ -17,7 +17,7 @@ export class OxError extends Error {
 function describe(kind: Failure, d: string): string {
   switch (kind) {
     case 'cannotOpen': return /permission denied/i.test(d)
-      ? `This user may not open the pedal's port (${d}).`
+      ? `This user may not open the pedal's port (${d}). Add yourself to the group it belongs to, usually with “sudo usermod -aG dialout $USER”, and log in again.`
       : `Couldn't open the pedal's port (${d}). If another app is using the pedal, such as UA Connect, quit it and try again.`
     case 'disconnected': return 'The pedal was disconnected.'
     case 'timeout': return `The pedal didn't respond (${d}).`

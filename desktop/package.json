@@ -2,7 +2,10 @@
   "name": "ox-stomp-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "OX Stomp for Windows and Linux",
+  "description": "Controls a Universal Audio OX Stomp pedal over USB-C",
+  "author": "aenima-x",
+  "desktopName": "ox-stomp.desktop",
+  "homepage": "https://github.com/aenima-x/ox-stomp-app",
   "type": "module",
   "main": "out/main.cjs",
   "scripts": {
@@ -13,12 +16,14 @@
     "check:pedal": "node src/check/run-pedal.ts",
     "selftest": "node src/check/run-selftest.ts",
     "check:ui": "node build.ts && node src/check/run-ui.ts",
-    "start": "node build.ts && electron ."
+    "start": "node build.ts && electron .",
+    "package": "node package.ts"
   },
   "engines": {
     "node": ">=22.18"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "@fontsource-variable/inter": "6.0.0",
     "@fontsource-variable/jetbrains-mono": "6.0.0",
     "@fontsource-variable/nunito": "6.0.0",
@@ -26,6 +31,7 @@
     "@fontsource/roboto-condensed": "6.0.0",
     "@types/node": "26.6.12",
     "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "preact": "10.29.8",
     "typescript": "7.1.2"

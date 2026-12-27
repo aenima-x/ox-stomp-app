@@ -6,5 +6,5 @@
     "strict": true, "noUncheckedIndexedAccess": true, "noImplicitOverride": true, "noUnusedLocals": true,
     "noEmit": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "skipLibCheck": true
   },
-  "include": ["src", "src/**/*.tsx", "build.ts"]
+  "include": ["src", "src/**/*.tsx", "build.ts", "package.ts"]
 }

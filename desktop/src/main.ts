@@ -64,7 +64,7 @@ async function start() {
   const room = screen.getPrimaryDisplay().workAreaSize
   window = new BrowserWindow({
     title: 'OX Stomp', width: snapshots ? 1120 : Math.min(1180, room.width), height: snapshots ? 812 : Math.min(812, room.height - 40), useContentSize: true, minWidth: 660, minHeight: 500,
-    show: false, backgroundColor: '#161311', autoHideMenuBar: true,
+    show: false, backgroundColor: '#161311', icon: process.platform === 'linux' ? join(__dirname, 'icon.png') : undefined, autoHideMenuBar: true,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   })
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null)

@@ -34,6 +34,7 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
   for (let i = 0; i < 200 && s().status !== 'connected'; i++) await sleep(50)
   check(`connected, ${Object.keys(s().controls).length} controls`, s().status === 'connected')
   await sleep(700) // fonts and pictures
+  if (s().status !== 'connected') { console.log(`page: ${s().status} ${s().problem}`); await picture('waiting'); return false }
   check(`the page shows “${s().currentPresetName}”`, await run<string>(`document.querySelector('h1').textContent`) === s().currentPresetName)
   if (part) await parts[part]!()
   else for (const tab of ['Cab & Mics', 'EQ', 'Compressor', 'Delay', 'Reverb', 'Assign']) { await open(tab); await picture('look-' + tab.split(' ')[0]!.toLowerCase()) }

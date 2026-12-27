@@ -1,0 +1,2 @@
+# Lets whoever is using the computer open the OX Stomp's serial port, and tells ModemManager that it isn't a modem.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2b5a", ATTRS{idProduct}=="0038", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
