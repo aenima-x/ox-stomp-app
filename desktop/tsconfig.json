@@ -2,8 +2,9 @@
   "compilerOptions": {
     "target": "esnext", "module": "nodenext", "moduleResolution": "nodenext",
     "lib": ["esnext", "dom"], "types": ["node"],
+    "jsx": "react-jsx", "jsxImportSource": "preact",
     "strict": true, "noUncheckedIndexedAccess": true, "noImplicitOverride": true, "noUnusedLocals": true,
     "noEmit": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "skipLibCheck": true
   },
-  "include": ["src", "build.ts"]
+  "include": ["src", "src/**/*.tsx", "build.ts"]
 }

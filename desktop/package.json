@@ -12,15 +12,22 @@
     "check:model": "node src/check/model.ts",
     "check:pedal": "node src/check/run-pedal.ts",
     "selftest": "node src/check/run-selftest.ts",
+    "check:ui": "node build.ts && mkdir -p out/shots && OX_DEMO=../research/nodes.json OX_SNAPSHOT=out/shots electron .",
     "start": "node build.ts && electron ."
   },
   "engines": {
     "node": ">=22.18"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "6.0.0",
+    "@fontsource-variable/jetbrains-mono": "6.0.0",
+    "@fontsource-variable/nunito": "6.0.0",
+    "@fontsource/caveat-brush": "6.0.0",
+    "@fontsource/roboto-condensed": "6.0.0",
     "@types/node": "26.6.12",
     "electron": "45.8.2",
     "esbuild": "0.28.2",
+    "preact": "10.29.8",
     "typescript": "7.1.2"
   },
   "dependencies": {
