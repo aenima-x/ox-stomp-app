@@ -18,6 +18,7 @@ export class FakePedal implements Port {
   silent = false
   closed = false
   private paths = new Map<bigint, string>()
+  protected client = ''
   private next = 2n ** 53n // too big for a JavaScript number to tell from the one after it
   private frame?: (bytes: Uint8Array) => void
   private ended?: () => void
@@ -54,6 +55,7 @@ export class FakePedal implements Port {
     if (this.silent) return
     if (!payload.length) { this.raw(encode(new Uint8Array())); return }
     const frame = new ProtoReader(payload), client = Buffer.from(frame.blobs.get(1)!).toString(), packet = frame.nested(2)
+    this.client = client
     const message = await packet.nested(2).text(11), body = await packet.text(4), gateway = Number(packet.numbers.get(5) ?? 0n)
     if (gateway) {
       let json = '{}'
@@ -69,6 +71,9 @@ export class FakePedal implements Port {
     if (fault === 'lost') return
     if (fault === 'forgotten') { this.paths.delete(id); this.send(client, { message, json: `{"pathId":${id}}`, gateway: Gateway.unknownPath }); return }
     if (fault) { this.send(client, { message, error: fault }); return }
-    this.send(client, { pathID: id, message, json: JSON.stringify(this.tree.get(route) ?? null) })
+    this.send(client, { pathID: id, message, json: JSON.stringify(this.answer(code, Number(route.split(' ')[0]), route.slice(route.indexOf(' ') + 1), body === undefined ? undefined : JSON.parse(body)) ?? null) })
   }
+
+  /** What a command returns. A subclass can do something with it. */
+  protected answer(_action: number, port: number, path: string, _body: unknown): unknown { return this.tree.get(`${port} ${path}`) }
 }

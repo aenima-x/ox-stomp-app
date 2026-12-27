@@ -41,6 +41,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 - The serial port is opened exclusively. If the user has the app open, tests can't connect: ask them to quit it, don't kill it.
 - The self-test shows three red warnings on purpose (taken name, factory preset, missing preset). Any other warning fails it. Tell the user before running it if they may be watching.
 - Leave the pedal as it was found. Loading a preset discards unsaved edits, and `delay_a`/`delay_b` are linked: to restore different values, turn `link` off first.
+- Changing the footswitch mode from 0 to 3 (an A/B mode) makes the pedal load the rig it is on, over unsaved edits. The other modes weren't tried. The Mac app doesn't warn about it.
 - Clients must disconnect (gateway command 5), or the pedal keeps them subscribed.
 
 ## Architecture
@@ -69,17 +70,22 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 ## Windows and Linux (`desktop/`)
 
-A second app in Electron and TypeScript, in progress; the Mac app stays as it is. So far it has the protocol and its checks; the window only shows what the check reads.
+A second app in Electron and TypeScript, in progress; the Mac app stays as it is. So far it has the protocol, the model and their checks; the window only shows what the check reads.
 
 ```bash
 cd desktop && npm install
 npm run typecheck
 npm run check          # offline checks, against a simulated pedal (src/check/fakepedal.ts)
+npm run check:model    # the model's self-test against a simulated pedal (src/check/simulated.ts)
 npm run check:pedal    # reads a real pedal, writes nothing
+npm run selftest       # drives a real pedal through the model and restores it; add parts (controls, delay, depth, presets, rigs) or `read`
 npm start              # the same reading, in the app's window
 ```
 
 - `src/kit` is OxKit translated: `cobs.ts`, `message.ts`, `policy.ts`, `client.ts`. `policy.ts` repeats `WritePolicy`: change both lists together, with an expectation in each app's checks.
+- `src/app/model.ts` is OxModel translated, and `src/check/selftest.ts` its self-test. It runs outside the page and replaces `state` on every change; what belongs to the window (tab, questions, search) isn't in it. `src/app/controls.ts` has no imports from Node, so the page can use it.
+- Unlike the Mac app, the model reads back every control it writes, so that its text is never stale.
+- The self-test writes `out/before-selftest.json` first, and ignores Ctrl-C until the pedal is restored. The simulated pedal only does what the notes above say; it proves nothing about the real one.
 - The port is read with the `serialport` module, outside the page. Don't go back to Web Serial: on macOS it lost bytes of long answers (about 1 in 15 reads of `/panel/emperor_state`) with every option tried, while the Mac app lost none in 300. In plain Node on macOS, though not inside Electron, the module needs a timer to notice new data (`NodePort.open`); `check:pedal` measures both ways. Linux doesn't need it (tested on Linux Mint 27, in Node and in Electron); Windows hasn't been tried.
 - On Linux the module doesn't notice that the pedal was unplugged, so `NodePort` watches for the port's file to disappear. After plugging it back, the first handshake may go unanswered: try again.
 - On Linux the user must be in the port's group (`dialout`). ModemManager leaves the pedal alone.

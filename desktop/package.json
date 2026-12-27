@@ -9,7 +9,9 @@
     "typecheck": "tsc",
     "build": "node build.ts",
     "check": "node src/check/offline.ts",
+    "check:model": "node src/check/model.ts",
     "check:pedal": "node src/check/run-pedal.ts",
+    "selftest": "node src/check/run-selftest.ts",
     "start": "node build.ts && electron ."
   },
   "engines": {
