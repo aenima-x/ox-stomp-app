@@ -4,13 +4,6 @@ A native Mac app that controls a Universal Audio OX Stomp pedal over USB-C.
 
 ![The Cab & Mics page: a Fender Bassman cabinet in a studio with two microphones, above a mixer with a fader for each channel](docs/cab-and-mics.jpg)
 
-> **This is an unofficial project.** It is not made, endorsed or supported by Universal Audio, and it has no
-> affiliation with them. "Universal Audio", "UA" and "OX Stomp" are trademarks of their owner and are used here only to
-> say which pedal the app works with. Please don't contact Universal Audio about problems with this app.
->
-> Amplifier, speaker and microphone names (Fender, Marshall, Celestion, Shure and others) belong to their owners. They
-> only tell which real equipment each of the pedal's models is understood to be based on.
-
 The protocol isn't documented, so it was worked out by observing one pedal. It may stop working after a firmware
 update. The app changes settings and presets on your pedal: **use it at your own risk.**
 
