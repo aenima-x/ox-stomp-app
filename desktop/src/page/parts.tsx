@@ -29,3 +29,15 @@ export function Chooser({ label, options, index, choose, help }: { label: string
 
 /** The pedal's logo in one colour. */
 export const Logo = ({ color, width }: { color: string, width: number }) => <div class="logo" style={{ width, height: width * 356 / 1030, background: color }} />
+
+/** A row of keys, one lit, for choosing between a few. */
+export function KeyRow({ label, options, index, choose, width }: { label: string, options: string[], index: number, choose: (i: number) => void, width: number }) {
+  return <div class="key-row" role="radiogroup" aria-label={label} style={{ width }}>
+    {options.map((o, i) => <button key={o} class="key" role="radio" aria-checked={i === index} aria-label={`${label}: ${o}`} onClick={() => choose(i)}>{o}</button>)}
+  </div>
+}
+
+/** A push button with its own lamp. Without a caption it is only the lamp. */
+export function LampKey({ name, on, caption, turn }: { name: string, on: boolean, caption?: string, turn: (on: boolean) => void }) {
+  return <button class="key lamp-key" role="switch" aria-checked={on} aria-label={name} title={`${name} on/off`} onClick={() => turn(!on)}><Lamp on={on} red size={caption ? 8 : 10} />{caption}</button>
+}

@@ -22,6 +22,10 @@ void picture('--brushed', 1880, 300, (x, y) => {
   const v = 0.6 * noise(x * 0.9, y * 0.012) + 0.4 * noise(x * 0.35 + 90, y * 0.006) - 0.5
   return v > 0 ? [1, 1, 1, v * 0.31] : [0, 0, 0, -v * 0.2356]
 })
+void picture('--across', 640, 640, (x, y) => {
+  const v = 0.6 * noise(y * 0.9, x * 0.012) + 0.4 * noise(y * 0.35 + 90, x * 0.006) - 0.5
+  return v > 0 ? [1, 1, 1, v * 0.275] : [0, 0, 0, -v * 0.209]
+})
 void picture('--wood', 96, 900, (x, y) => {
   const bend = 5 * noise(x * 0.02, y * 0.006)
   let grain = 0

@@ -12,7 +12,7 @@
     "check:model": "node src/check/model.ts",
     "check:pedal": "node src/check/run-pedal.ts",
     "selftest": "node src/check/run-selftest.ts",
-    "check:ui": "node build.ts && mkdir -p out/shots && OX_DEMO=../research/nodes.json OX_SNAPSHOT=out/shots electron .",
+    "check:ui": "node build.ts && node src/check/run-ui.ts",
     "start": "node build.ts && electron ."
   },
   "engines": {

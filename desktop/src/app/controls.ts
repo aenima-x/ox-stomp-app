@@ -28,6 +28,17 @@ export function side(c: Control): string {
   return n === 0 ? 'C' : `${n} ${v < 0 ? 'L' : 'R'}`
 }
 
+/** First number in the pedal's own text, with its "k": "4.00 k" -> 4000. */
+export function amount(text: string | undefined): number | undefined {
+  const m = text?.match(/(-?\d+(?:\.\d+)?)\s*(k?)/i)
+  return m ? Number(m[1]) * (m[2] ? 1000 : 1) : undefined
+}
+/** A time as the pedal writes it: "420 ms" -> 420, "1.16 s" -> 1160. Anything else, such as a note value, gives 0. */
+export function milliseconds(text: string): number {
+  const unit = text.trim().split(/\s+/).at(-1)
+  return unit === 'ms' ? amount(text) ?? 0 : unit === 's' ? (amount(text) ?? 0) * 1000 : 0
+}
+
 /** `rawName` is the name as stored, with the cabinet and microphones in it. Factory presets (not `isUser`) are read-only. */
 export interface Preset { id: string, title: string, rawName: string, isUser: boolean }
 export interface Bank { id: string, presets: Preset[] }

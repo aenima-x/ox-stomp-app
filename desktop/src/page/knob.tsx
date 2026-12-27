@@ -49,23 +49,31 @@ export interface KnobStyle { ink: string, metal: boolean }
 interface KnobProps { label: string, keys: string[], size?: number, name?: string, look?: KnobStyle
   centered?: boolean
   /** Reads L, C or R, and catches at the centre. */
-  pan?: boolean }
+  pan?: boolean
+  /** Catches at the centre, where it means zero. */
+  catches?: boolean
+  /** What its two ends mean. */
+  ends?: [string, string]
+  /** Why it does nothing, shown dimmed while the pedal gives it no value ("--"). */
+  idle?: string }
 
 /** A rotary control bound to one or more linked pedal controls. Drag up or down to turn it. */
-export function Knob({ label, keys, size = 58, name = label, look, centered = false, pan = false }: KnobProps) {
+export function Knob({ label, keys, size = 58, name = label, look, centered = false, pan = false, catches = pan, ends, idle }: KnobProps) {
   const drag = useDrag(keys, (value, dx, dy, fine) => {
     const keep = Math.min(Math.max(value + (dx + dy) / 190 * (fine ? 0.15 : 1), 0), 1)
-    return { keep, send: pan && !fine && Math.abs(keep - 0.5) < 0.015 ? 0.5 : keep }
+    return { keep, send: catches && !fine && Math.abs(keep - 0.5) < 0.015 ? 0.5 : keep }
   })
   const c = control(keys[0]!)
   if (!c) return null
-  const reading = pan ? side(c) : shown(c), small = size < 30
+  const off = idle !== undefined && shown(c) === '--', reading = off ? idle : pan ? side(c) : shown(c), small = size < 30
   return <div class={`knob${look ? ' printed' : ''}`} style={{ minWidth: size + (small ? 14 : 18), gap: look ? 0 : size < 40 ? 2 : 5, color: look?.ink }}>
     {label && <span class="knob-label" style={{ fontSize: look ? 10.5 : small ? 10 : 11 }}>{label}</span>}
-    <div class="turns" title={`${name}. Drag up or down. Hold Shift for fine control.`} {...slider(name, keys, c.normalized, reading)} {...drag}>
+    <div class={`turns${off ? ' idle' : ''}`} title={`${name}. Drag up or down. Hold Shift for fine control.`} {...slider(name, keys, c.normalized, reading)} {...drag}>
       <KnobFace value={c.normalized} size={size + 16} centered={centered} look={look} />
     </div>
-    <span class="reading" style={{ fontSize: !look && small ? 9.5 : 11 }}>{reading}</span>
+    <span class={`reading${off ? ' idle' : ''}`} style={{ fontSize: !look && small ? 9.5 : 11, minWidth: ends && size + 16 }}>
+      {reading}{ends?.map((e, i) => <small key={i} style={{ left: i ? size * 0.86 + 16 : size * 0.14 }}>{e}</small>)}
+    </span>
   </div>
 }
 

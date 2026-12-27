@@ -10,8 +10,10 @@ import { useEffect } from 'preact/hooks'
 import { CabPage, CabinetScene } from './cab.tsx'
 import { useSize } from './canvas.tsx'
 import { Desk, deskHeight } from './desk.tsx'
+import { EQPage } from './eq.tsx'
 import { Lamp, Logo } from './parts.tsx'
 import { PresetList, PresetToggle } from './presets.tsx'
+import { CompPage, DelayPage, ReverbPage } from './rack.tsx'
 import { call, look, pedal, show, start, tabs, type Tab } from './store.ts'
 
 /** What the interface needs, with and without the presets. In a smaller window everything is made smaller. */
@@ -39,11 +41,13 @@ function Header() {
   </header>
 }
 
+const pages: Partial<Record<Tab, () => preact.JSX.Element>> = { cab: () => <CabPage />, eq: () => <EQPage key={look.eqTarget} />, comp: () => <CompPage />, delay: () => <DelayPage />, reverb: () => <ReverbPage /> }
+
 function Workspace() {
   const [ref, size] = useSize<HTMLDivElement>()
   return <div class="workspace" ref={ref}>
     {size.height > 0 && <>
-      <main class="editor">{look.tab === 'cab' ? <CabPage /> : <p class="missing">{tabs[look.tab]} isn't in this version yet.</p>}</main>
+      <main class="editor">{pages[look.tab]?.() ?? <p class="missing">{tabs[look.tab]} isn't in this version yet.</p>}</main>
       <Desk height={deskHeight(size)} />
     </>}
   </div>

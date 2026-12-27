@@ -70,7 +70,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 ## Windows and Linux (`desktop/`)
 
-A second app in Electron and TypeScript, in progress; the Mac app stays as it is. So far it has the protocol, the model, the window with the console and the preset list (loading and searching only), and the Cab & Mics page. The other pages, and saving presets, are missing.
+A second app in Electron and TypeScript, in progress; the Mac app stays as it is. So far it has the protocol, the model, the window with the console and the preset list (loading and searching only), and every page but Assign. Saving presets is missing too.
 
 ```bash
 cd desktop && npm install
@@ -79,7 +79,7 @@ npm run check          # offline checks, against a simulated pedal (src/check/fa
 npm run check:model    # the model's self-test against a simulated pedal (src/check/simulated.ts)
 npm run check:pedal    # reads a real pedal, writes nothing
 npm run selftest       # drives a real pedal through the model and restores it; add parts (controls, delay, depth, presets, rigs) or `read`
-npm run check:ui       # uses the page with mouse events and recorded data (research/nodes.json); pictures in out/shots
+npm run check:ui       # uses the page with mouse events and recorded data (research/nodes.json); pictures in out/shots; add parts (console, eq, rack, sizes)
 npm start              # the app; OX_DEMO=../research/nodes.json shows recorded data instead of a pedal
 ```
 
@@ -87,10 +87,11 @@ npm start              # the app; OX_DEMO=../research/nodes.json shows recorded 
 - `src/app/model.ts` is OxModel translated, and `src/check/selftest.ts` its self-test. It runs outside the page and replaces `state` on every change; what belongs to the window (tab, questions, search) isn't in it. `src/app/controls.ts` has no imports from Node, so the page can use it.
 - Unlike the Mac app, the model reads back every control it writes, so that its text is never stale.
 - `src/page` is the interface, in Preact 10 (11 no longer adds `px` to numbers in styles). The model is in the main process: `src/bridge.ts` lists the only methods the page may call, and sends it only what changed. The page is served from `ox://app/`, because `file://` can't be used in CSS masks.
-- The console is laid out at 942 x 337 and enlarged with CSS `zoom`, so its lengths need no scale factor; canvases get it from `Scale` to stay sharp. In a window smaller than `needed` (app.tsx) the whole page is made smaller, so that it fits in a 768-line screen.
+- `src/app/eq.ts` is `EQBand` and the graph's arithmetic; change it together with `EQGraph.swift`.
+- The console is laid out at 942 x 337, and the rack at 828 x 368, and enlarged with CSS `zoom`, so their lengths need no scale factor; canvases get it from `Scale` to stay sharp. In a window smaller than `needed` (app.tsx) the whole page is made smaller, so that it fits in a 768-line screen.
 - Fine steps use Shift, since many Linux desktops take Alt + drag to move the window.
 - The pictures come from `art/images`; the build copies them. Fonts are bundled, in place of Apple's.
-- On Linux, pictures of a hidden window are out of date, so `OX_SNAPSHOT` shows it. Without `OX_DEMO` it only takes one picture and touches nothing.
+- On Linux, pictures of a hidden window are out of date, so `OX_SNAPSHOT` shows it. Without `OX_PART` it only takes a picture of each page and touches nothing.
 - The self-test writes `out/before-selftest.json` first, and ignores Ctrl-C until the pedal is restored. The simulated pedal only does what the notes above say; it proves nothing about the real one.
 - The port is read with the `serialport` module, outside the page. Don't go back to Web Serial: on macOS it lost bytes of long answers (about 1 in 15 reads of `/panel/emperor_state`) with every option tried, while the Mac app lost none in 300. In plain Node on macOS, though not inside Electron, the module needs a timer to notice new data (`NodePort.open`); `check:pedal` measures both ways. Linux doesn't need it (tested on Linux Mint 27, in Node and in Electron); Windows hasn't been tried.
 - On Linux the module doesn't notice that the pedal was unplugged, so `NodePort` watches for the port's file to disappear. After plugging it back, the first handshake may go unanswered: try again.

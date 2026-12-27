@@ -1,5 +1,7 @@
 // Checks that need no pedal: `npm run check`. The first half is the Mac app's OxClient.selfCheck() and retryCheck().
 import { isDeepStrictEqual } from 'node:util'
+import { amount, milliseconds } from '../app/controls.ts'
+import { freqAt, freqPosition, gainAt, gainPosition, graph, qAt, response, type Band } from '../app/eq.ts'
 import { OxClient, persist } from '../kit/client.ts'
 import { FrameSplitter, decode, encode } from '../kit/cobs.ts'
 import { OxError } from '../kit/errors.ts'
@@ -192,7 +194,26 @@ async function notifications() {
   same([changes.length, client.foreignFrames, client.damagedFrames], [0, 1, 1], 'foreign and damaged frames')
 }
 
-framing(); messages(); policy()
+function readings() {
+  same(['1.16 s', '420 ms', ' 11 ms', '74.3 ms', '1/4', 'OFF', ''].map(milliseconds), [1160, 420, 11, 74.3, 0, 0, 0], 'times')
+  same(['4.00 k', '20.0 Hz', '-8.0 dB', '20.0 k', 'OFF', undefined].map(amount), [4000, 20, -8, 20000, undefined, undefined], 'numbers')
+}
+
+function equalizer() {
+  const near = (a: number, b: number, by: number) => Math.abs(a - b) <= Math.abs(b) * by + 1e-9
+  // Position and frequency of every band, as recorded from the pedal.
+  for (const [b, x, f] of [['lf', 0.598, 120], ['lmf', 0.865, 400], ['mf', 0.537, 900], ['hmf', 0.5, 4020], ['hf', 0.301, 4000]] as [Band, number, number][]) {
+    expect(near(freqAt(b, x), f, 0.005), `${b} at ${x} is ${freqAt(b, x)}, not ${f}`)
+    expect(near(freqPosition(b, freqAt(b, x)), x, 1e-9), `${b} there and back`)
+  }
+  expect(near(qAt(0.5), 2, 1e-9) && gainAt(0.5) === 0 && gainPosition(gainAt(0.3)) === 0.3, 'Q and gain')
+  expect(near(response({ freq: 1000, gain: 6, q: 2, shelf: 0 }, 1000), 6, 1e-6), 'a bell reaches its gain')
+  expect(near(response({ freq: 100, gain: 6, q: 1, shelf: -1 }, 1), 6, 0.01) && Math.abs(response({ freq: 100, gain: 6, q: 1, shelf: -1 }, 10000)) < 0.01, 'low shelf')
+  expect(near(response({ freq: 4000, gain: -6, q: 1, shelf: 1 }, 400000), -6, 0.01) && Math.abs(response({ freq: 4000, gain: -6, q: 1, shelf: 1 }, 40)) < 0.01, 'high shelf')
+  expect(near(graph.freq(graph.x(440, 800), 800), 440, 1e-9) && near(graph.gain(graph.y(-7, 200), 200), -7, 1e-9), 'the graph, there and back')
+}
+
+framing(); messages(); policy(); readings(); equalizer()
 await Promise.all([retries(), conversation(), presetWrites(), faults(), silence(), lostPost(), noHandshake(), notifications()])
 console.log(bad.length ? `offline FAILED (${bad.length} of ${count}):\n  ${bad.join('\n  ')}` : `offline: OK (${count} checks)`)
 process.exit(bad.length ? 1 : 0)

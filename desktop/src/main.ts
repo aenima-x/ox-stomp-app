@@ -8,12 +8,12 @@ import { checkPage } from './check/ui.ts'
 import { NodePort, findPort } from './kit/serial.ts'
 
 // OX_DEMO=<nodes.json> shows recorded values without touching the pedal. With OX_SNAPSHOT=<folder> it also
-// tries the page with real mouse events, saves pictures there and quits. With a pedal, OX_SNAPSHOT only takes a picture.
+// tries the page with real mouse events, saves pictures there and quits. OX_PART says which part of that; without it, it only takes a picture of each page.
 const demo = process.env.OX_DEMO, snapshots = process.env.OX_SNAPSHOT
 const page = join(__dirname, 'page'), home = 'ox://app/'
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.map': 'application/json' }
 protocol.registerSchemesAsPrivileged([{ scheme: 'ox', privileges: { standard: true, secure: true } }])
-if (demo) app.setPath('userData', join(app.getPath('temp'), 'ox-stomp-demo'))
+if (demo) app.setPath('userData', join(app.getPath('temp'), 'ox-stomp-demo-' + (process.env.OX_PART ?? 'window')))
 
 /** Serves the page's own files, and nothing outside their folder. */
 async function serve(request: Request): Promise<Response> {
@@ -74,7 +74,7 @@ async function start() {
   if (snapshots) window.webContents.on('console-message', e => { if (e.level !== 'info') console.log(`page: ${e.message}`) })
   else window.once('ready-to-show', () => window?.show())
   await window.loadURL(home + 'index.html')
-  if (snapshots) { const ok = await checkPage(window, model, snapshots, !!demo); await model.stop(); app.exit(ok ? 0 : 1) }
+  if (snapshots) { const ok = await checkPage(window, model, snapshots, demo ? process.env.OX_PART : undefined); await model.stop(); app.exit(ok ? 0 : 1) }
 }
 
 if (!demo && !app.requestSingleInstanceLock()) app.quit()

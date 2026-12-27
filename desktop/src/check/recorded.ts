@@ -50,6 +50,15 @@ export class RecordedPedal extends FakePedal {
     if (Array.isArray(options) && options.length > 1) c.string_value = options[Math.round(value * (options.length - 1))]
   }
 
+  /** The delay's times and pans can be linked: A takes B along, and B can't be moved by itself. */
+  private turn(path: string, value: number) {
+    const [, base, id] = path.match(/^(.*\/)([^/]+)$/)!, at = (name: string) => Number(this.nodes[base + name]?.normalized_value ?? 0)
+    if ((id === 'delay_b' && at('link') === 1) || (id === 'pan_b' && at('pan_link') === 1)) return
+    if (id === 'delay_a' && at('link') === 1) this.put(base + 'delay_b', at('delay_a') < 1e-4 ? value : Math.min(at('delay_b') * value / at('delay_a'), 1))
+    if (id === 'pan_a' && at('pan_link') === 1) this.put(base + 'pan_b', 1 - value)
+    this.put(path, value)
+  }
+
   protected override answer(action: number, port: number, path: string, body: unknown): unknown {
     if (action === Action.get) {
       if (port === Service.system) return 'demo'
@@ -57,7 +66,7 @@ export class RecordedPedal extends FakePedal {
       return { properties: this.nodes[path] ?? {}, children: [...this.children.get(path) ?? []].map(path => ({ path })) }
     }
     const news: string[] = []
-    if (action === Action.set && port === Service.engine) this.put(path.replace(/\/normalized_value$/, ''), body as number)
+    if (action === Action.set && port === Service.engine) this.turn(path.replace(/\/normalized_value$/, ''), body as number)
     else if (action === Action.set) {
       const name = path.slice(panel.length + 1)
       this.panel[name] = body
