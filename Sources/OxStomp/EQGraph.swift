@@ -7,6 +7,12 @@ enum EQBand: String, CaseIterable {
     var range: (low: Double, high: Double) {
         switch self { case .lf: (20, 400); case .lmf: (30, 600); case .mf: (100, 6000); case .hmf: (900, 18000); case .hf: (2000, 20000) }
     }
+    /// The official app's colours, which has no High Mid. Greyer while the equalizer is off.
+    func color(_ enabled: Bool) -> Color {
+        let c: (Double, Double, Double) = switch self { case .lf: (232, 86, 43); case .lmf: (255, 162, 28); case .mf: (95, 185, 58); case .hmf: (47, 196, 176); case .hf: (91, 152, 214) }
+        let a = enabled ? 1 : 0.4
+        return Color(red: (c.0 * a + 158 * (1 - a)) / 255, green: (c.1 * a + 148 * (1 - a)) / 255, blue: (c.2 * a + 133 * (1 - a)) / 255)
+    }
     func freq(_ x: Double) -> Double { range.low * pow(range.high / range.low, x) }
     func position(freq f: Double) -> Double { min(max(log(f / range.low) / log(range.high / range.low), 0), 1) }
     static func gain(_ x: Double) -> Double { 40 * x - 20 }
@@ -130,7 +136,7 @@ struct EQGraph: View {
         ctx.clip(to: frame)
         if hand.dragging, let b = hand.band { // as far as this band reaches
             let from = Self.x(b.range.low, s), to = Self.x(b.range.high, s)
-            ctx.fill(Path(CGRect(x: from, y: 0, width: to - from, height: s.height)), with: .color(Theme.amber.opacity(0.07)))
+            ctx.fill(Path(CGRect(x: from, y: 0, width: to - from, height: s.height)), with: .color(b.color(enabled).opacity(0.09)))
         }
         for f in [50.0, 100, 200, 500, 1000, 2000, 5000, 10000] {
             let x = Self.x(f, s)
@@ -160,11 +166,11 @@ struct EQGraph: View {
         ctx.stroke(line, with: .color(color.opacity(enabled ? 1 : 0.6)), lineWidth: 2)
 
         for (b, c) in points(s) {
-            let n = EQBand.allCases.firstIndex(of: b)!, on = isOn(b), held = hand.band == b, r: CGFloat = held ? 10.5 : 8.5, dot = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
-            if held { ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r - 3, y: c.y - r - 3, width: 2 * r + 6, height: 2 * r + 6)), with: .color(color.opacity(0.5)), lineWidth: 1.5) }
-            ctx.fill(dot, with: .color(on ? color : Theme.well))
-            ctx.stroke(dot, with: .color(on ? .black.opacity(0.5) : Theme.dim), lineWidth: on ? 1 : 1.4)
-            ctx.draw(Text("\(n + 1)").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundColor(on ? .black : Theme.dim), at: c)
+            let tint = b.color(enabled), n = EQBand.allCases.firstIndex(of: b)!, on = isOn(b), held = hand.band == b, r: CGFloat = held ? 10.5 : 8.5, dot = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            if held { ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r - 3, y: c.y - r - 3, width: 2 * r + 6, height: 2 * r + 6)), with: .color(tint.opacity(0.6)), lineWidth: 1.5) }
+            ctx.fill(dot, with: .color(on ? tint : Theme.well))
+            ctx.stroke(dot, with: .color(on ? .black.opacity(0.5) : tint), lineWidth: on ? 1 : 1.4)
+            ctx.draw(Text("\(n + 1)").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundColor(on ? .black : tint), at: c)
         }
     }
 }

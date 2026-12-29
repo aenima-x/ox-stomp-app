@@ -1,7 +1,7 @@
 import { indexOf, isMuted, isOn, muteOf, shown } from '../app/controls.ts'
 import { Canvas, Scale } from './canvas.tsx'
 import { micArt, micName, roomArt, roomMics } from './gear.ts'
-import { Knob, slider, useDrag } from './knob.tsx'
+import { Knob, slider, useDrag, Reading } from './knob.tsx'
 import { Chevron, Chooser, Lamp, Logo } from './parts.tsx'
 import { call, control, equalizers, look, pedal, show, type EQTarget, type Tab } from './store.ts'
 
@@ -170,6 +170,6 @@ function FaderBody({ label, keys, dark, h, travel, y, k }: { label: string, keys
       }} />
       <img src="art/desk/fader.png" alt="" draggable={false} style={{ top: y(c.normalized) - 29.5 }} />
     </div>
-    <span class="reading" style={{ opacity: dark ? 0.5 : 1 }}>{reading}</span>
+    <Reading name={label} keys={keys} text={reading} style={{ opacity: dark ? 0.5 : 1 }} />
   </div>
 }

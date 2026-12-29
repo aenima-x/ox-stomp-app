@@ -30,7 +30,7 @@ struct DragSurface: NSViewRepresentable {
 struct KnobStyle { var ink: Color, metal = false, scale: CGFloat = 1 }
 
 /// A rotary control bound to one or more linked pedal controls.
-/// Drag up or down to turn it; hold Option for fine steps.
+/// Drag up or down to turn it; hold Option for fine steps. Click what it reads to type a value.
 struct Knob: View {
     @ObservedObject var model: OxModel
     let label: String, keys: [String]
@@ -43,6 +43,7 @@ struct Knob: View {
     var name: String? = nil // in full, where the label is short or missing
     var style: KnobStyle? = nil
     @StateObject private var drag = KnobDrag()
+    @StateObject private var typing = Typing()
 
     var body: some View {
         if let c = model.controls[keys[0]] {
@@ -58,12 +59,14 @@ struct Knob: View {
                         },
                         ended: { model.setEditing(keys, false) }))
                     .help((name.map { $0 + ". " } ?? "") + "Drag up or down. Hold Option for fine control.")
-                Text(reading).font(.system(size: (style == nil && size < 30 ? 9.5 : 11) * (style?.scale ?? 1), weight: style == nil ? .medium : .semibold, design: .monospaced)).foregroundStyle(style?.ink ?? Theme.cream).opacity(off ? 0.6 : 1).lineLimit(1).fixedSize()
+                Reading(model: model, name: name ?? label, keys: keys, text: reading, font: .system(size: (style == nil && size < 30 ? 9.5 : 11) * (style?.scale ?? 1), weight: style == nil ? .medium : .semibold, design: .monospaced),
+                        ink: (style?.ink ?? Theme.cream).opacity(off ? 0.6 : 1), k: style?.scale ?? 1, idle: off, typing: typing)
                     .frame(minWidth: ends == nil ? nil : size + 16)
                     .overlay(alignment: .topLeading) { end(ends?.0, .leading) }.overlay(alignment: .topTrailing) { end(ends?.1, .trailing) }
             }
             .frame(minWidth: size + (size < 30 ? 14 : 18))
-            .accessibilityElement(children: .ignore).accessibilityLabel(name ?? label).accessibilityValue(reading)
+            .zIndex(typing.open ? 1 : 0)
+            .accessibilityElement(children: typing.open ? .contain : .ignore).accessibilityLabel(name ?? label).accessibilityValue(reading)
             .accessibilityAdjustableAction { model.set(keys, c.normalized + ($0 == .increment ? 0.02 : -0.02)) }
         }
     }

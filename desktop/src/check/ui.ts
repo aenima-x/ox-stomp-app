@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { indexOf, isOn, muteKeys, userBank } from '../app/controls.ts'
 import { bandNames, bands, freqAt, freqPosition, gainAt, gainPosition, graph, type Band } from '../app/eq.ts'
+import { readingAt } from '../app/typed.ts'
 import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '../app/model.ts'
 
 /** Uses the page as a person would, with mouse events, and compares with the model. Controls are found by their accessible name. */
@@ -30,6 +31,15 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     for (let i = 1; i <= 10; i++) await mouse('mouseMove', [Math.round(p[0] + dx * i / 10), Math.round(p[1] + dy * i / 10)], ['leftbuttondown', ...modifiers])
     await mouse('mouseUp', [p[0] + dx, p[1] + dy]); await sleep(150)
   }
+
+  // Typing a value: Return sets it, Escape doesn't, and what isn't a value stays there.
+  const stroke = (key: string) => { for (const type of ['keyDown', 'char', 'keyUp'] as const) web.sendInputEvent({ type, keyCode: key }) } // without its char, the page drops the next one
+  const write = async (name: string, text: string, key: 'Return' | 'Escape' | '') => {
+    await click(name + ' value'); for (const c of text) web.sendInputEvent({ type: 'char', keyCode: c })
+    await sleep(60); if (key) stroke(key)
+    await sleep(150)
+  }
+  const reads = (key: string) => readingAt(key, at(key))!, open_ = () => run<boolean>(`!!document.querySelector('.reading input')`)
 
   for (let i = 0; i < 200 && s().status !== 'connected'; i++) await sleep(50)
   check(`connected, ${Object.keys(s().controls).length} controls`, s().status === 'connected')
@@ -70,6 +80,11 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
   await click('Mic 1 solo'); check('two in solo', mutes() === '0100')
   await click('Mic 1 mute'); check('muting a channel in solo takes it out', mutes() === '1100' && await lit('Mic 1 solo') === 'false' && await lit('Mic 1 mute') === 'true')
   await click('Mic 1 mute'); await click('Room solo'); check('without a solo, the mutes are as before', mutes() === mutes0 && await lit('Room solo') === 'false')
+  await write('Mic 1 volume', '-6.5', 'Return'); check('a volume typed', Math.abs(reads('AUX 1/out/gain') + 6.5) < 1e-3 && !await open_())
+  await write('Mic 1 volume', '3', 'Escape'); check('Escape leaves it as it was', Math.abs(reads('AUX 1/out/gain') + 6.5) < 1e-3 && !await open_())
+  await write('Mic 1 volume', 'loud', 'Return'); await picture('typing'); check('what is not a value stays to be corrected', Math.abs(reads('AUX 1/out/gain') + 6.5) < 1e-3 && await open_())
+  await write('Room balance', '30 L', 'Return'); check('a balance typed, on both sides', ['AUX 3/', 'AUX 4/'].every(p => Math.abs(reads(p + 'effect_0/room_balance') + 30) < 1e-3) && !await open_())
+  await write('Room volume', '-12', ''); await click('Mic 1 low cut'); check('a click elsewhere sets it', ['AUX 3/', 'AUX 4/'].every(p => Math.abs(reads(p + 'out/gain') + 12) < 1e-3) && !await open_()); await click('Mic 1 low cut')
   const comp = model.compressorOn
   await click('Compressor'); check('compressor', model.compressorOn !== comp); await click('Compressor')
   await click('Pedal active'); check('bypass', s().bypassed); await picture('bypass'); await click('Pedal active'); check('active again', !s().bypassed)
@@ -167,6 +182,12 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
       await click(power); check(`${tab}: power`, (at(on) > 0) === !e)
       await picture('rack-' + tab.toLowerCase() + '-changed')
     }
+    // Typed values: with a unit, against the linked time, and nothing to type while the rate is off.
+    await open('Delay')
+    await write('TIME A', '1.5 s', 'Return'); check('a time typed, and the linked one', Math.abs(readingAt(timeA, at(timeA))! - 1500) < 0.1 && Math.abs(at(timeA) - at(timeB)) < 1e-6)
+    await click('TIME A value'); await picture('typing-delay'); stroke('Escape'); await sleep(100)
+    check('no depth to type with the rate off', at('MASTER/effect_2/rate') > 0 || !await run<boolean>(`!!document.querySelector('[aria-label="MOD DEPTH value"]')`))
+    await open('EQ'); await write('Mid frequency', '3.5k', 'Return'); check('a frequency typed', Object.keys(s().controls).some(k => k.endsWith('mf_freq') && Math.abs(readingAt(k, at(k))! - 3500) < 1))
     // The delay's pans: linked, moving B moves A the other way; apart, A stays. Its times are linked too.
     await open('Delay')
     const pans = () => [at(panA), at(panB)] as const, p0 = pans()

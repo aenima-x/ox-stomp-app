@@ -1,7 +1,9 @@
 // Checks that need no pedal: `npm run check`. The first half is the Mac app's OxClient.selfCheck() and retryCheck().
+import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import { amount, milliseconds } from '../app/controls.ts'
 import { freqAt, freqPosition, gainAt, gainPosition, graph, qAt, response, type Band } from '../app/eq.ts'
+import { readingAt, typed } from '../app/typed.ts'
 import { OxClient, persist } from '../kit/client.ts'
 import { FrameSplitter, decode, encode } from '../kit/cobs.ts'
 import { OxError } from '../kit/errors.ts'
@@ -199,6 +201,29 @@ function readings() {
   same(['4.00 k', '20.0 Hz', '-8.0 dB', '20.0 k', 'OFF', undefined].map(amount), [4000, 20, -8, 20000, undefined, undefined], 'numbers')
 }
 
+/** Against what a real pedal read. */
+function typedValues() {
+  const data = JSON.parse(readFileSync(new URL('measured.json', import.meta.url), 'utf8')) as { points: Record<string, [number, string][]>, typed: [string, string, string, number | null][] }
+  const control = (text: string, options: string[] = []) => ({ path: '', name: '', normalized: 0, text, options })
+  for (const [key, points] of Object.entries(data.points)) for (const [x, text] of points) {
+    if (key.endsWith('reverb_time')) continue
+    const m = text.match(/^(-?\d+(?:\.(\d+))?) ?(k|s|L)?/)
+    if (!m) continue // OFF, INF
+    const unit = m[3] === 'k' || m[3] === 's' ? 1000 : /AUX.*(pan|balance)/.test(key) ? 100 : 1, value = Number(m[1]) * unit * (m[3] === 'L' ? -1 : 1), step = Math.max(10 ** -(m[2]?.length ?? 0), 1e-3) * unit
+    expect(Math.abs(readingAt(key, x)! - value) <= step * 0.76, `${key} at ${x} reads ${text}, not ${readingAt(key, x)}`)
+    const back = typed(key, control(text), unit === 100 ? String(value) : text)
+    expect(back !== undefined && Math.abs(readingAt(key, back)! - value) <= step * 0.76, `${key}: ${text} typed gives ${back}`)
+  }
+  for (const [key, shows, text, wanted] of data.typed) {
+    const x = typed(key, control(shows), text)
+    expect(wanted === null ? x === undefined : x !== undefined && x >= 0 && x <= 1 && Math.abs(readingAt(key, x)! - wanted) <= Math.abs(wanted) * 1e-6 + 1e-6, `${key}, “${text}” typed: ${x}, ${x === undefined ? '' : readingAt(key, x)}`)
+  }
+  const recirc = 'MASTER/effect_2/recirc', ends = ['inf', '-INF', '120 s', '0'].map(t => typed(recirc, control('1.8 s'), t))
+  expect(ends[0] === 1 && ends[1] === 0 && ends[2]! < 1 && ends[3] === 0.5, `endless repeats only by name: ${ends}`)
+  const decay = (t: string) => typed('MASTER/effect_3/reverb_time', control('2.0 s', ['0.5 s', '0.8 s', '0.8 s', '0.8 s', '1.0 s']), t)
+  same([decay('0.8'), decay('0.95 s'), decay('9'), decay('850 ms'), decay('-1'), decay('abc')], [0.5, 1, 1, 0.5, undefined, undefined], 'the nearest step')
+}
+
 function equalizer() {
   const near = (a: number, b: number, by: number) => Math.abs(a - b) <= Math.abs(b) * by + 1e-9
   // Position and frequency of every band, as recorded from the pedal.
@@ -213,7 +238,7 @@ function equalizer() {
   expect(near(graph.freq(graph.x(440, 800), 800), 440, 1e-9) && near(graph.gain(graph.y(-7, 200), 200), -7, 1e-9), 'the graph, there and back')
 }
 
-framing(); messages(); policy(); readings(); equalizer()
+framing(); messages(); policy(); readings(); typedValues(); equalizer()
 await Promise.all([retries(), conversation(), presetWrites(), faults(), silence(), lostPost(), noHandshake(), notifications()])
 console.log(bad.length ? `offline FAILED (${bad.length} of ${count}):\n  ${bad.join('\n  ')}` : `offline: OK (${count} checks)`)
 process.exit(bad.length ? 1 : 0)

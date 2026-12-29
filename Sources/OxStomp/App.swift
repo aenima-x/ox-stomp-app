@@ -58,6 +58,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
             if env["OX_DEMO"] != nil, let folder { await demoChecks(model, folder) }
             if env["OX_SELFTEST"] == "depth" { await model.depthTest { print($1 ? "OK  " : "FAIL", $0) } }
+            if env["OX_SELFTEST"] == "typed" { await model.typedTest("desktop/src/check/measured.json") { print($1 ? "OK  " : "FAIL", $0) } }
             if env["OX_SELFTEST"] == "pans" { await model.panTest { print($1 ? "OK  " : "FAIL", $0) } }
             for run in 0..<(Int(ProcessInfo.processInfo.environment["OX_SELFTEST"] ?? "") ?? 0) {
                 let start = Date(), lines = await model.selfTest(), bad = lines.filter { $0.hasPrefix("FAIL") }
@@ -215,6 +216,27 @@ extension Delegate {
         await click(muteAt.x, muteAt.y, 5); await click(soloAt[2].x, soloAt[2].y, 5); let s4 = silent()
         await click(soloAt[1].x, soloAt[1].y, 5); let s5 = silent(); await click(soloAt[1].x, soloAt[1].y, 5)
         print("desk solo: \(s1) \(s2) \(s3) \(s4) \(s5); \(s1 == "1100" && s2 == "0100" && s3 == "1100" && out && s4 == "0000" && s5 == "1011" && silent() == "0000" ? "right" : "WRONG")")
+        // Typing a value: Return sets it, Escape doesn't, and what isn't a value stays there. The formulas, against what a real pedal read.
+        let sums = Typed.check("desktop/src/check/measured.json")
+        print("typed values: \(sums.count) checked, \(sums.wrong.isEmpty ? "right" : "WRONG: " + sums.wrong.prefix(6).joined(separator: "; "))")
+        func field() -> NSTextView? { window.firstResponder as? NSTextView }
+        func write(_ at: CGPoint, _ text: String, _ key: Selector?) async -> Bool {
+            await click(at.x, at.y, 14)
+            guard let f = field() else { return false }
+            let all = f.selectedRange().length == f.string.utf16.count
+            f.insertText(text, replacementRange: f.selectedRange()); try? await Task.sleep(for: .milliseconds(60))
+            if let key { f.doCommand(by: key) }
+            try? await Task.sleep(for: .milliseconds(200))
+            return all
+        }
+        func reads(_ key: String) -> Double { (Typed.reading(key, model.controls[key]?.normalized ?? -1) ?? 999).rounded(to: 100) }
+        let enter = #selector(NSResponder.insertNewline(_:)), escape = #selector(NSResponder.cancelOperation(_:)), volume = strip(0, 95, 52), gain = "AUX 1/out/gain"
+        let y1 = await write(volume, "-6.5", enter), v1 = reads(gain), shut1 = field() == nil
+        let y2 = await write(volume, "3", escape), v2 = reads(gain), shut2 = field() == nil
+        let y3 = await write(volume, "loud", enter), v3 = reads(gain), still = field() != nil; picture("typing")
+        let y4 = await write(strip(2, 181, 216), "30 L", enter), b4 = [reads("AUX 3/effect_0/room_balance"), reads("AUX 4/effect_0/room_balance")]
+        let y5 = await write(strip(2, 95, 52), "-12", nil); await click(muteAt.x, muteAt.y, 15); let b5 = [reads("AUX 3/out/gain"), reads("AUX 4/out/gain")], shut5 = field() == nil; await click(muteAt.x, muteAt.y, 15)
+        print("typing: opened \([y1, y2, y3, y4, y5]), \(v1) \(v2) \(v3) \(b4) \(b5), closed \([shut1, shut2, !still, shut5]); \([y1, y2, y3, y4, y5, shut1, shut2, still, shut5].allSatisfy { $0 } && [v1, v2, v3] == [-6.5, -6.5, -6.5] && b4 == [-30, -30] && b5 == [-12, -12] ? "right" : "WRONG")")
         // Pan reads L, C or R, and catches at the centre on its way.
         func pan() -> Control? { model.controls["AUX 1/out/pan"] }
         let p0 = pan()?.side ?? "?", knob = strip(0, 181, 248)

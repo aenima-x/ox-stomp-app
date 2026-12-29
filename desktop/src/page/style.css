@@ -134,6 +134,10 @@ canvas { pointer-events: none }
 .idle { opacity: 0.45 }
 .reading { position: relative; text-align: center }
 .reading.idle { opacity: 0.6 }
+.reading .typed { cursor: text; border-radius: 3px }
+.reading .typed:hover { box-shadow: 0 0 0 2px rgb(128 128 128 / 0.22); background: rgb(128 128 128 / 0.22) }
+.reading input { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 9ch; padding: 2px 0; border-radius: 4px; text-align: center; color: var(--cream); background: #14110f; box-shadow: 0 0 0 1px var(--amber); user-select: text }
+.reading input.wrong { box-shadow: 0 0 0 1.5px #ff5a4a }
 .reading small { position: absolute; top: -5px; transform: translateX(-50%); font: 800 7.5px/1.25 var(--round); opacity: 0.75 }
 .key { padding: 6px 8px; border-radius: 6px; font: 700 11px/1.25 var(--round); color: var(--dim); white-space: nowrap; background: linear-gradient(rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.05)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1) }
 .key[aria-checked=true] { color: var(--amber); background: linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.3)); box-shadow: inset 0 0 0 1px rgb(255 168 66 / 0.35) }

@@ -297,6 +297,7 @@ struct Fader: View {
     let label: String, keys: [String]
     var k: CGFloat = 1, dark = false
     @StateObject private var drag = KnobDrag()
+    @StateObject private var typing = Typing()
     static let margin: CGFloat = 30 // half a cap, so it never leaves the frame
     /// The pedal's levels are linear in dB: every recorded one fits this, from -8 to 6.5 dB. The bottom is silence.
     static func position(_ db: Double) -> Double { (db + 43) / 55 }
@@ -316,10 +317,10 @@ struct Fader: View {
                             ended: { model.setEditing(keys, false) }))
                 }
                 .help("Drag up or down. Hold Option for fine control.")
-                Text(silent ? "−∞" : c.shown).font(.system(size: 11.5 * k, weight: .semibold, design: .monospaced)).foregroundStyle(Color(white: 0.11).opacity(dark ? 0.5 : 1)).lineLimit(1).fixedSize()
+                Reading(model: model, name: label, keys: keys, text: silent ? "−∞" : c.shown, font: .system(size: 11.5 * k, weight: .semibold, design: .monospaced), ink: Color(white: 0.11).opacity(dark ? 0.5 : 1), k: k, typing: typing)
             }
             .frame(width: 70 * k)
-            .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityValue(silent ? "Silent" : c.shown)
+            .accessibilityElement(children: typing.open ? .contain : .ignore).accessibilityLabel(label).accessibilityValue(silent ? "Silent" : c.shown)
             .accessibilityAdjustableAction { model.set(keys, c.normalized + ($0 == .increment ? 0.02 : -0.02)) }
         }
     }

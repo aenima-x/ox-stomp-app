@@ -122,10 +122,11 @@ function EQGraph({ prefixes }: { prefixes: string[] }) {
   return <div class={`graph${held ? ' over' : ''}`} ref={ref} aria-hidden="true" title={held ? undefined : 'Drag a point to set its frequency and gain. Scroll over it to change its Q. Double-click to turn the band on or off.'} {...hands}>
     {width > 0 && <Canvas width={width} height={height} deps={[JSON.stringify([all, shapes, low, high, enabled, held, dragging]), document.fonts.status]} draw={(c, sharp) => {
       const color = (a: number) => enabled ? `rgb(255 168 66 / ${a})` : `rgb(158 148 133 / ${a})`, dim = '#9e9485'
+      const tint = (b: Band, a = 1) => `color-mix(in srgb, color-mix(in srgb, ${bands[b].color} ${enabled ? 100 : 40}%, ${dim}) ${a * 100}%, transparent)`
       const write = (t: string, x: number, y: number) => { c.fillStyle = dim; c.font = "9px 'Inter Variable'"; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(t, x, y) }
       if (dragging && held) { // as far as this band reaches
         const from = graph.x(bands[held].low, width)
-        c.fillStyle = 'rgb(255 168 66 / 0.07)'; c.fillRect(from, 0, graph.x(bands[held].high, width) - from, height)
+        c.fillStyle = tint(held, 0.09); c.fillRect(from, 0, graph.x(bands[held].high, width) - from, height)
       }
       for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
         const x = graph.x(f, width)
@@ -148,10 +149,10 @@ function EQGraph({ prefixes }: { prefixes: string[] }) {
 
       for (const p of all) {
         const r = held === p.band ? 10.5 : 8.5, circle = (radius: number) => { c.beginPath(); c.arc(p.x, p.y, radius, 0, 7) }
-        if (held === p.band) { circle(r + 3); c.strokeStyle = color(0.5); c.lineWidth = 1.5; c.stroke() }
-        circle(r); c.fillStyle = p.on ? color(1) : '#0d0b0b'; c.fill()
-        c.strokeStyle = p.on ? 'rgb(0 0 0 / 0.5)' : dim; c.lineWidth = p.on ? 1 : 1.4; c.stroke()
-        c.fillStyle = p.on ? '#000' : dim; c.font = "800 10.5px 'Nunito Variable'"; c.textAlign = 'center'; c.textBaseline = 'middle'
+        if (held === p.band) { circle(r + 3); c.strokeStyle = tint(p.band, 0.6); c.lineWidth = 1.5; c.stroke() }
+        circle(r); c.fillStyle = p.on ? tint(p.band) : '#0d0b0b'; c.fill()
+        c.strokeStyle = p.on ? 'rgb(0 0 0 / 0.5)' : tint(p.band); c.lineWidth = p.on ? 1 : 1.4; c.stroke()
+        c.fillStyle = p.on ? '#000' : tint(p.band); c.font = "800 10.5px 'Nunito Variable'"; c.textAlign = 'center'; c.textBaseline = 'middle'
         c.fillText(String(bandNames.indexOf(p.band) + 1), p.x, p.y + 0.5)
       }
     }} />}

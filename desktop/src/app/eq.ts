@@ -1,9 +1,9 @@
 // The equalizer's arithmetic: what each control's 0…1 means, and the curve that results. The same as in the Mac app.
 
-/** The five bands. Their ranges were deduced from recorded values, and every one of those fits. */
+/** The five bands. Their ranges were deduced from recorded values, and every one of those fits. The colours are the official app's, which has no High Mid. */
 export const bands = {
-  lf: { title: 'Bass', low: 20, high: 400 }, lmf: { title: 'Low Mid', low: 30, high: 600 }, mf: { title: 'Mid', low: 100, high: 6000 },
-  hmf: { title: 'High Mid', low: 900, high: 18000 }, hf: { title: 'Treble', low: 2000, high: 20000 },
+  lf: { title: 'Bass', low: 20, high: 400, color: '#e8562b' }, lmf: { title: 'Low Mid', low: 30, high: 600, color: '#ffa21c' }, mf: { title: 'Mid', low: 100, high: 6000, color: '#5fb93a' },
+  hmf: { title: 'High Mid', low: 900, high: 18000, color: '#2fc4b0' }, hf: { title: 'Treble', low: 2000, high: 20000, color: '#5b98d6' },
 }
 export type Band = keyof typeof bands
 export const bandNames = Object.keys(bands) as Band[]

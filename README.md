@@ -73,6 +73,8 @@ npm run package   # the installers, in desktop/dist
 
 - **Saving in bypass:** bypass works by muting the outputs, and the mutes are saved with the preset. The app switches the
   pedal on for a moment while saving, so that the preset doesn't load silent.
+- **Solo:** the app mutes the other channels, and puts your own mutes back when the solo ends, when saving a preset and when
+  you quit. If the app is closed by force, the others stay muted.
 - **Compressor:** the pedal has no on/off control for it. The app uses its meter switch, which turns it off in the OFF
   position.
 - **RIG knob:** assigning a preset to the position in use loads it at once. Rigs A to D change on the next press.
@@ -80,6 +82,8 @@ npm run package   # the installers, in desktop/dist
 - **Errors:** the pedal sometimes answers `device.database_error`. The app tries again where that is safe. Every warning
   is written to a log: `~/Library/Logs/OX Stomp.log` on a Mac, `%APPDATA%\OX Stomp\logs` on Windows and
   `~/.config/OX Stomp/logs` on Linux.
+- **Typing a value:** click the number under a knob or a fader, type and press Return; Escape cancels. It takes what the
+  app shows, such as `-6`, `420 ms`, `3.5k`, `30 L` or `OFF`. Out of range, it goes to the nearest end.
 - **Fine control:** hold Option while dragging on a Mac, or Shift on Windows and Linux.
 
 ## For developers

@@ -753,6 +753,30 @@ extension OxModel {
     }
 
     /// Turns the delay's modulation depth with the rate off and on, and puts both back. It touches nothing else.
+    /// Types a value for one control of each kind, in bypass, and compares with what the pedal then reads.
+    func typedTest(_ file: String, _ check: (String, Bool) -> Void) async {
+        guard let data = FileManager.default.contents(atPath: file), let list = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["pedal"] as? [[Any]] else { return check("can't read \(file)", false) }
+        func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func pedal(_ key: String) async -> (Double, String) {
+            guard let c = client, let path = controls[key]?.path, let p = try? await c.node(.engine, path).properties else { return (-1, "?") }
+            return (p["normalized_value"] as? Double ?? -1, (p["string_value"] as? String ?? "?").trimmingCharacters(in: .whitespaces))
+        }
+        let keys = list.flatMap { $0[0] as? [String] ?? [] } + [Self.timeA, Self.timeB], was = keys.map { controls[$0]?.normalized ?? 0 }, link0 = controls[Self.timeLink]?.normalized ?? 0, bypass0 = bypassed, shown0 = notices.count
+        var wrong: [String] = []
+        setBypass(true); await pause(500)
+        for l in list {
+            guard let k = l[0] as? [String], let text = l[1] as? String, let wanted = l[2] as? String, let c = controls[k[0]], let x = Typed.position(k[0], shows: c.shown, options: c.options, text) else { wrong.append("\(l) refused"); continue }
+            set(k, x); await pause(250)
+            for one in k { let t = await pedal(one).1; if t != wanted, abs((Double(t) ?? .infinity) - (Double(wanted) ?? 0)) > 1e-4 { wrong.append("\(one): \(text) typed, reads \(t), not \(wanted)") } }
+        }
+        check("\(list.count) values typed \(wrong.joined(separator: "; "))", wrong.isEmpty && !list.isEmpty)
+        set([Self.timeLink], 0); await pause(300)
+        for (k, v) in zip(keys, was) { set([k], v); await pause(60) }
+        await pause(300); set([Self.timeLink], link0); await pause(300); setBypass(bypass0); await pause(400)
+        var left: [String] = []; for (k, v) in zip(keys, was) where abs(await pedal(k).0 - v) > 1e-4 { left.append(k) }
+        check("typed values restored \(left)", left.isEmpty); check("no warnings", notices.count == shown0)
+    }
+
     func depthTest(_ check: (String, Bool) -> Void) async {
         let rate = "MASTER/effect_2/rate", depth = "MASTER/effect_2/depth", before = [rate, depth].map { controls[$0]?.normalized ?? 0 }, shown0 = notices.count
         func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }

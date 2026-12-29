@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { shown, side } from '../app/controls.ts'
+import { typed } from '../app/typed.ts'
 import { Canvas } from './canvas.tsx'
 import { call, control } from './store.ts'
 
@@ -43,6 +45,34 @@ export function slider(name: string, keys: string[], value: number, text: string
   }
 }
 
+/** What a control reads. A click lets the user type another value: Return sets it and Escape leaves it as it was. */
+export function Reading({ name, keys, text, idle = false, style, children }: { name: string, keys: string[], text: string, idle?: boolean, style?: Record<string, string | number | undefined>, children?: ComponentChildren }) {
+  const [typing, setTyping] = useState(false), [wrong, setWrong] = useState(false), done = useRef(false), field = useRef<HTMLInputElement>(null)
+  const start = () => { done.current = false; setWrong(false); setTyping(true) }, close = () => { done.current = true; setTyping(false) }
+  /** Something that isn't a value stays there to be corrected, unless the user has gone elsewhere. */
+  const accept = (leaving: boolean) => {
+    if (done.current) return // the field also loses the focus when it's taken away
+    const c = control(keys[0]!), now = field.current?.value ?? text, value = c && now.trim() !== text ? typed(keys[0]!, c, now) : undefined
+    if (value !== undefined) call('set', keys, value)
+    if (value !== undefined || leaving || now.trim() === text) close(); else { setWrong(true); field.current?.select() }
+  }
+  const leave = useRef(accept); leave.current = accept
+  useLayoutEffect(() => { // at once, before any key arrives
+    if (!typing) return
+    field.current?.focus(); field.current?.select()
+    // Not left to the field's blur: a window in the background doesn't send it.
+    const elsewhere = (e: PointerEvent) => { if (e.target !== field.current) leave.current(true) }
+    addEventListener('pointerdown', elsewhere, true)
+    return () => removeEventListener('pointerdown', elsewhere, true)
+  }, [typing])
+  return <span class={`reading${idle ? ' idle' : ''}`} style={style}>
+    {idle ? text : <button class="typed" aria-label={name + ' value'} title="Click to type a value" onClick={start}>{text}</button>}
+    {children}
+    {typing && <input ref={field} class={wrong ? 'wrong' : ''} aria-label={'Type ' + name} aria-invalid={wrong} spellcheck={false} defaultValue={text} onInput={() => setWrong(false)} onBlur={() => accept(true)}
+      onKeyDown={e => { if (e.key === 'Enter') accept(false); else if (e.key === 'Escape') close(); else return; e.preventDefault(); e.stopPropagation() }} />}
+  </span>
+}
+
 /** How a knob looks on a printed panel: the colour of the lettering and marks, and a metal or black cap. Without one it has the app's lit ring. */
 export interface KnobStyle { ink: string, metal: boolean }
 
@@ -71,9 +101,9 @@ export function Knob({ label, keys, size = 58, name = label, look, centered = fa
     <div class={`turns${off ? ' idle' : ''}`} title={`${name}. Drag up or down. Hold Shift for fine control.`} {...slider(name, keys, c.normalized, reading)} {...drag}>
       <KnobFace value={c.normalized} size={size + 16} centered={centered} look={look} />
     </div>
-    <span class={`reading${off ? ' idle' : ''}`} style={{ fontSize: !look && small ? 9.5 : 11, minWidth: ends && size + 16 }}>
-      {reading}{ends?.map((e, i) => <small key={i} style={{ left: i ? size * 0.86 + 16 : size * 0.14 }}>{e}</small>)}
-    </span>
+    <Reading name={name} keys={keys} text={reading} idle={off} style={{ fontSize: !look && small ? 9.5 : 11, minWidth: ends && size + 16 }}>
+      {ends?.map((e, i) => <small key={i} style={{ left: i ? size * 0.86 + 16 : size * 0.14 }}>{e}</small>)}
+    </Reading>
   </div>
 }
 

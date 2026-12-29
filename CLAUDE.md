@@ -24,7 +24,7 @@ The app is driven by environment variables. A debug binary has no bundle, so it 
 
 ```bash
 B="$(swift build --show-bin-path)/OxStomp"
-OX_ART=$PWD/art/images OX_SELFTEST=1 "$B"                                            # value = number of runs, or pans (the delay's pans and times) or depth (its rate and depth)
+OX_ART=$PWD/art/images OX_SELFTEST=1 "$B"                                            # value = number of runs, or pans (the delay's pans and times) or depth (its rate and depth) or typed (values typed for one control of each kind, in bypass)
 OX_ART=$PWD/art/images OX_DEMO=research/nodes.json OX_SNAPSHOT=/tmp/shots "$B"       # no pedal; the folder must exist
 ```
 
@@ -69,6 +69,7 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 - With the delay's `pan_link` on, the pedal mirrors `pan_a` in `pan_b` and silently ignores writes to `pan_b`. `set` sends those to `pan_a` instead (`mirror(of:)`). With `link` on, the two times move together, keeping their proportion, and only `delay_a` is sent, as the official app only lets A be moved. The pedal doesn't announce such side effects to the client that wrote, so `followers` lists what to read back.
 - With the delay's `rate` at OFF, `depth` can be written but reads "--" and has no effect.
 - The delay's `recirc` and `mix` run from -100 % to +100 %, with zero at the centre.
+- Typed values (`Typed.swift`, `desktop/src/app/typed.ts`) are turned into positions with formulas measured on the pedal on 2026-12-29, 77 positions of each control; `desktop/src/check/measured.json` has some of them, and both apps' checks use it. Don't write `string_value` instead, although the pedal takes it: the faders accept any number ("99" stores 99 dB), text without sense counts as 0 dB, `thermal` refuses everything and `reverb_time` picks another step.
 - `edited` is tracked by the app, because the pedal's own dirty flag is also set by bypass. `settledAt` suppresses changes caused by loading or saving.
 - The pedal saves the values of a moment before, although reading already gives the new ones: saving right after a write stores the old value, and 100 ms later the new one. `withOutputOpen` waits 300 ms before saving, always.
 - Stored preset names carry metadata: `000000_<title>_cab<n>_mic<a>_mic<b>`. Use `Preset.clean` and `Preset.stored`.
@@ -83,7 +84,7 @@ npm run typecheck
 npm run check          # offline checks, against a simulated pedal (src/check/fakepedal.ts)
 npm run check:model    # the model's self-test against a simulated pedal (src/check/simulated.ts)
 npm run check:pedal    # reads a real pedal, writes nothing
-npm run selftest       # drives a real pedal through the model and restores it; add parts (controls, delay, depth, presets, rigs) or `read`
+npm run selftest       # drives a real pedal through the model and restores it; add parts (controls, delay, depth, typed, presets, rigs) or `read`
 npm run check:ui       # uses the page with mouse events and recorded data (research/nodes.json); pictures in out/shots; add parts (console, eq, rack, presets, assign, sizes)
 npm run package        # the installers, in desktop/dist; add linux or win for one
 npm start              # the app; OX_DEMO=../research/nodes.json shows recorded data instead of a pedal
@@ -114,7 +115,7 @@ npm start              # the app; OX_DEMO=../research/nodes.json shows recorded 
 - Builds with the Command Line Tools only. Don't use `@State`: that macro ships only with Xcode. Use `ObservableObject` with `@Published`/`@StateObject`.
 - `Desk.swift` is the mixer console (Mic 1, Mic 2, Room, Master) and stays under every page. Pages share the space above it, about 380 points at the smallest window, so they must fit there instead of scrolling.
 - The desk and the rack units (`Rack.swift`: compressor, delay, reverb) are laid out at one design size and multiplied by a scale `k`, so they keep their proportions at any window size. Multiply every length and font size in them by `k`. `demoChecks` finds the desk's controls from the same design positions, but the rack's by fixed points: update both when a layout moves.
-- `EQBand` in `EQGraph.swift` holds the frequency, gain and Q ranges, deduced from recorded values. The graph works from the controls' positions and not from the pedal's text, so that it follows the mouse at once. The low and high cuts' ranges are unknown, which is why they have no point on the graph.
+- `EQBand` in `EQGraph.swift` holds the frequency, gain and Q ranges, deduced from recorded values and confirmed by measuring. The graph works from the controls' positions and not from the pedal's text, so that it follows the mouse at once. The low cut goes from 20 Hz to 5 kHz and the high cut from 20 Hz to 20 kHz (measured later, in `Typed.swift`); they have no point on the graph.
 - The compressor's VU needle is decoration, by the owner's choice: only its light follows the compressor. The compressor's, input 1's and master's meters read 0 with a signal going through, and the needle doesn't move in the official app either. `oxcheck --meters --on` repeats that test.
 - The desk has no level indicators because the pedal gives no levels. On 2026-12-26 every meter in its tree (22 on the internal mixer, 4740, and 21 on 4718; the AUX buses included) read exactly 0.0 for 45 s, without even a noise floor. Their `enabled` is already true and read-only. The paths LUNA uses for metering (`/MeterPulse`, `/engine/meters`, `meter_values`) don't exist on the pedal, and its USB has only serial and MIDI, no audio. LUNA's engine, which looks like the same one, has a start-up option `meter_support`; it's probably off in the pedal's firmware, but that's a guess. After a firmware update, read the meters again before trying anything else. Measuring the output through an audio interface was turned down by the owner.
 - Knob and fader dragging uses a native `NSView` (`DragSurface` in `Knob.swift`), because SwiftUI's `DragGesture` was unreliable here.

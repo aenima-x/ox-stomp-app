@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { indexOf, isMuted, isOn, muteKeys, soloChannels, storedName, userBank, type Control, type Preset } from '../app/controls.ts'
+import { typed as positionOf } from '../app/typed.ts'
 import { outputMute, panA, panB, panLink, sleep, timeA, timeB, timeLink, type Model } from '../app/model.ts'
 
 const panel = '/panel/emperor_state', mix = 'MASTER/effect_3/mix', rate = 'MASTER/effect_2/rate', depth = 'MASTER/effect_2/depth'
-export const parts = ['controls', 'delay', 'depth', 'presets', 'rigs'] as const
+export const parts = ['controls', 'delay', 'depth', 'typed', 'presets', 'rigs'] as const
 export type Part = typeof parts[number]
 
 /** Drives the pedal through the same calls the interface uses, then puts everything back. The Mac app's test, in parts. */
@@ -119,6 +121,25 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     check('rate and depth restored', await agree(rate, depth) && near(at(rate), was[0]!) && near(at(depth), was[1]!))
   }
 
+  /** Types a value for one control of each kind, in bypass, and compares with what the pedal then reads. */
+  async function typed() {
+    const list = (JSON.parse(readFileSync(new URL('measured.json', import.meta.url), 'utf8')) as { pedal: [string[], string, string][] }).pedal
+    const keys = [...list.flatMap(l => l[0]), timeA, timeB], was = keys.map(at), link0 = at(timeLink), wrong: string[] = []
+    model.setBypass(true); await sleep(500)
+    for (const [k, text, wanted] of list) {
+      const x = positionOf(k[0]!, control(k[0]!)!, text)
+      if (x === undefined) { wrong.push(`${k[0]}: ${text} refused`); continue }
+      model.set(k, x); await sleep(250)
+      for (const one of k) { const t = (await pedal(one)).text; if (t !== wanted && !(/^[-\d.]+$/.test(t) && near(Number(t), Number(wanted)))) wrong.push(`${one}: ${text} typed, reads ${t}, not ${wanted}`) }
+    }
+    check(`${list.length} values typed ${wrong.join('; ')}`, !wrong.length)
+    model.set([timeLink], 0); await sleep(300)
+    for (const [i, k] of keys.entries()) { model.set([k], was[i]!); await sleep(60) }
+    await sleep(300); model.set([timeLink], link0); await sleep(300); model.setBypass(bypass0); await sleep(400)
+    const left = []; for (const [i, k] of keys.entries()) if (!near((await pedal(k)).value, was[i]!)) left.push(k)
+    check(`typed values restored ${left}`, !left.length)
+  }
+
   /** Saves, replaces, renames and deletes a preset of its own; every other preset must stay as it was. */
   async function presets() {
     const mine = (title: string) => s().banks.find(b => b.id === userBank)?.presets.find(p => p.title === title)
@@ -183,7 +204,7 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     check('assignments restored', same(await stored(), was) && same(ids(), knob.map(p => p.id)) && same(s().rigSlots, slots))
   }
 
-  const work: Record<Part, () => Promise<void>> = { controls, delay, depth: modulation, presets, rigs }
+  const work: Record<Part, () => Promise<void>> = { controls, delay, depth: modulation, typed, presets, rigs }
   for (const part of parts) if (chosen.includes(part)) { say(`-- ${part}`); try { await work[part]() } catch (e) { check(`${part}: ${e}`, false) } }
 
   say('-- putting everything back')
