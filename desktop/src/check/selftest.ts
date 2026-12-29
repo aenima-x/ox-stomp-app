@@ -1,7 +1,7 @@
-import { indexOf, isOn, isSilent, soloKeys, storedName, userBank, type Control, type Preset } from '../app/controls.ts'
+import { indexOf, isMuted, isOn, muteKeys, soloChannels, storedName, userBank, type Control, type Preset } from '../app/controls.ts'
 import { outputMute, panA, panB, panLink, sleep, timeA, timeB, timeLink, type Model } from '../app/model.ts'
 
-const panel = '/panel/emperor_state', solo1 = soloKeys[0]!, mix = 'MASTER/effect_3/mix', rate = 'MASTER/effect_2/rate', depth = 'MASTER/effect_2/depth'
+const panel = '/panel/emperor_state', mix = 'MASTER/effect_3/mix', rate = 'MASTER/effect_2/rate', depth = 'MASTER/effect_2/depth'
 export const parts = ['controls', 'delay', 'depth', 'presets', 'rigs'] as const
 export type Part = typeof parts[number]
 
@@ -26,6 +26,8 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     model.setEditing([key], false)
     await sleep(600)
   }
+  /** The pedal's mutes of both microphones and the room, such as "1011". */
+  const mutes = async () => { let t = ''; for (const k of muteKeys) t += (await pedal(k)).value; return t }
   const agree = async (...keys: string[]) => { for (const k of keys) { const p = await pedal(k); if (!near(p.value, at(k)) || p.text !== control(k)?.text) return false } return true }
   const putBack = async (keys: string[], values: number[]) => { for (const [i, k] of keys.entries()) { model.set([k], values[i]!); await sleep(300) } }
 
@@ -50,10 +52,13 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     model.setCompressor(!power); await sleep(500)
     check(`compressor ${power ? 'off' : 'on'}`, model.compressorOn !== power && await agree('MASTER/effect_1/meter'))
     check('changes are noticed', s().edited)
-    model.set([solo1], 1); await sleep(400)
-    check('solo, on the pedal too', isOn(control(solo1)) && (await pedal(solo1)).value === 1 && isSilent(s().controls, 'AUX 2') && isSilent(s().controls, 'AUX 1') === isOn(control('AUX 1/out/mute')))
-    model.set([solo1], 0); await sleep(400)
-    check('solo off', (await pedal(solo1)).value === 0 && isSilent(s().controls, 'AUX 2') === isOn(control('AUX 2/out/mute')))
+    const mutes0 = await mutes(), own = () => soloChannels.map(c => isMuted(s(), c) ? 1 : 0).join('')
+    model.setSolo(['AUX 2'], true); await sleep(500)
+    check('solo: the pedal mutes the others', await mutes() === '1011' && own() === mutes0)
+    model.setSolo(['AUX 3', 'AUX 4'], true); await sleep(500)
+    check('two in solo', await mutes() === '1000')
+    model.setSolo(soloChannels, false); await sleep(500)
+    check('solo off: the mutes are as before', await mutes() === mutes0 && own() === mutes0)
     const active = s().currentPreset, feet = s().footswitchMode, other = feet === 3 ? 1 : 3
     model.setFootswitchMode(other); await sleep(700)
     const changed = await panelValue('right_footswitch_mode')
@@ -120,16 +125,15 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     const others = all(), first = 'Self Test Ñ 1', second = 'Self Test 2', factory = others.find(p => !p.isUser && !s().rigKnob.some(k => k.id === p.id))
     if (mine(first) || mine(second) || !factory) return check('no preset left from an earlier test', false)
     model.setBypass(true); await sleep(400)
-    model.set([solo1], 1); await sleep(400)
+    const mutes0 = await mutes()
+    model.setSolo(['AUX 2'], true); await sleep(500)
     await model.saveAs(`  ${first} `)
     const p = mine(first)
     if (!p) return check(`save as new (${s().notice || '-'})`, false)
     check('save as new', s().currentPreset === p.id && s().currentPresetName === first && model.userPreset?.id === p.id)
     check('its name carries the cabinet and mics', p.rawName === storedName(first, s().cab, s().mics))
     await sleep(1800)
-    check('the solo stays on after saving', isOn(control(solo1)) && (await pedal(solo1)).value === 1)
-    model.set([solo1], 0); await sleep(400)
-    check('a solo is not an edit', !s().edited)
+    check('the solo goes on after saving, and is not an edit', await mutes() === '1011' && s().solo.join() === 'AUX 2' && !s().edited)
     check('saved means not edited; bypass kept', !s().edited && s().bypassed && await panelValue('bypassed') === true)
     await model.saveAs(first.toLowerCase()); check('a taken name is refused', !mine(first.toLowerCase()) && s().notice !== ''); model.dismissNotice()
     const level = at(mix) < 0.5 ? 0.75 : 0.25
@@ -139,10 +143,11 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     await model.replace(p.id)
     check('replace, and the name follows the cabinet', !s().edited && !s().notice && !!mine(first)?.rawName.includes(`_cab${cab}_`))
     await model.rename(p.id, second); check('rename', mine(second)?.id === p.id && !mine(first) && s().currentPresetName === second)
-    await model.load(factory.id); await sleep(2500); check('another preset is active, not edited', s().currentPreset === factory.id && !s().edited)
+    await model.load(factory.id); await sleep(2500); check('loading ends the solo', !s().solo.length)
+    check('another preset is active, not edited', s().currentPreset === factory.id && !s().edited)
     model.setBypass(false); await sleep(500)
     await model.load(p.id); await sleep(900)
-    check('the solo was not saved', !isOn(control(solo1)) && (await pedal(solo1)).value === 0)
+    check('the solo was not saved', await mutes() === mutes0)
     check('saved sound comes back, not silent', s().currentPreset === p.id && near(at(mix), level, 0.002) && s().cab === cab && !muted() && (await pedal(outputMute)).value === 0)
     model.setBypass(true); await sleep(400)
     await model.delete(factory.id); check("a factory preset can't be deleted", s().notice !== ''); model.dismissNotice()

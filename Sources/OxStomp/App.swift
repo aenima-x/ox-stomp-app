@@ -200,12 +200,21 @@ extension Delegate {
             print("desk on \(tab.rawValue): \(s.name) fader dragged 40 points down \(l0) -> \(level(s.out))\(s.name == "room" ? ", other side \(level("AUX 4/out/") == level(s.out))" : "")" + (n < 3 ? "; mute \(m0 ?? false) -> \(muted() ?? false)" : ""))
         }
         // The other two switches of each strip.
-        for (n, x, up, name, key) in [(0, 155.0, 112.0, "off axis", "AUX 1/effect_0/axis"), (0, 197, 112, "low cut", "AUX 1/effect_0/hp"), (1, 155, 112, "off axis", "AUX 2/effect_0/axis"), (1, 197, 112, "low cut", "AUX 2/effect_0/hp"), (2, 155, 112, "damp", "AUX 3/effect_0/room_damp"), (2, 197, 112, "low cut", "AUX 3/effect_0/room_hp"),
-            (0, 197, 66, "solo", "AUX 1/bus/solo"), (1, 197, 66, "solo", "AUX 2/bus/solo"), (2, 197, 66, "solo", "AUX 3/bus/solo")] as [(Int, CGFloat, CGFloat, String, String)] {
+        for (n, x, up, name, key) in [(0, 155.0, 112.0, "off axis", "AUX 1/effect_0/axis"), (0, 197, 112, "low cut", "AUX 1/effect_0/hp"), (1, 155, 112, "off axis", "AUX 2/effect_0/axis"), (1, 197, 112, "low cut", "AUX 2/effect_0/hp"), (2, 155, 112, "damp", "AUX 3/effect_0/room_damp"), (2, 197, 112, "low cut", "AUX 3/effect_0/room_hp")] as [(Int, CGFloat, CGFloat, String, String)] {
             let p = strip(n, x, up), other = key.replacingOccurrences(of: "AUX 3", with: "AUX 4")
-            let a = model.controls[key]?.isOn; await click(p.x, p.y, 5); let b = model.controls[key]?.isOn; if n == 2, name == "solo" { picture("solo") }; let same = model.controls[other]?.isOn == b; await click(p.x, p.y, 5)
+            let a = model.controls[key]?.isOn; await click(p.x, p.y, 5); let b = model.controls[key]?.isOn, same = model.controls[other]?.isOn == b; await click(p.x, p.y, 5)
             print("desk switch \(strips[n].name) \(name): \(a != nil && b == !a! && same && model.controls[key]?.isOn == a ? "right" : "WRONG")")
         }
+        // A solo mutes the others on the pedal, and the MUTE buttons keep showing the user's own.
+        model.setMute(OxModel.soloChannels, false); try? await Task.sleep(for: .milliseconds(200))
+        func silent() -> String { OxModel.muteKeys.map { model.controls[$0]?.isOn == true ? "1" : "0" }.joined() }
+        let soloAt = (0..<3).map { strip($0, 197, 66) }, muteAt = strip(0, 155, 66)
+        await click(soloAt[2].x, soloAt[2].y, 5); let s1 = silent(); picture("solo")
+        await click(soloAt[0].x, soloAt[0].y, 5); let s2 = silent()
+        await click(muteAt.x, muteAt.y, 5); let s3 = silent(), out = !model.solo.contains("AUX 1") && model.isMuted("AUX 1")
+        await click(muteAt.x, muteAt.y, 5); await click(soloAt[2].x, soloAt[2].y, 5); let s4 = silent()
+        await click(soloAt[1].x, soloAt[1].y, 5); let s5 = silent(); await click(soloAt[1].x, soloAt[1].y, 5)
+        print("desk solo: \(s1) \(s2) \(s3) \(s4) \(s5); \(s1 == "1100" && s2 == "0100" && s3 == "1100" && out && s4 == "0000" && s5 == "1011" && silent() == "0000" ? "right" : "WRONG")")
         // Pan reads L, C or R, and catches at the centre on its way.
         func pan() -> Control? { model.controls["AUX 1/out/pan"] }
         let p0 = pan()?.side ?? "?", knob = strip(0, 181, 248)

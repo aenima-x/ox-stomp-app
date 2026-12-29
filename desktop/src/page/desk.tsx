@@ -1,4 +1,4 @@
-import { indexOf, isOn, isSilent, shown } from '../app/controls.ts'
+import { indexOf, isMuted, isOn, muteOf, shown } from '../app/controls.ts'
 import { Canvas, Scale } from './canvas.tsx'
 import { micArt, micName, roomArt, roomMics } from './gear.ts'
 import { Knob, slider, useDrag } from './knob.tsx'
@@ -47,7 +47,7 @@ export function Desk({ height }: { height: number }) {
 type Children = preact.ComponentChildren
 /** One channel: its mic, fader, pan and switches. The room is two linked outputs. */
 function Strip({ title, target, outputs, pan, chooser, picture, children }: { title: string, target: EQTarget, outputs: string[], pan: [string, string[]], chooser: Children, picture?: string, children: Children }) {
-  const silent = isSilent(pedal!.controls, outputs[0]!.slice(0, -1)), { prefixes } = equalizers[target], power = prefixes.map(p => p + 'master_enable')
+  const channels = outputs.map(o => o.slice(0, -1)), first = channels[0]!, silent = isOn(control(muteOf(first))), muted = isMuted(pedal!, first), solo = pedal!.solo.includes(first), { prefixes } = equalizers[target], power = prefixes.map(p => p + 'master_enable')
   return <div class="strip">
     <div class="strip-body">
       {chooser}
@@ -59,8 +59,8 @@ function Strip({ title, target, outputs, pan, chooser, picture, children }: { ti
           <div class="caps">
             <EffectKey label="EQ" name={`${title} equalizer`} on={isOn(control(power[0]!))} showing={look.tab === 'eq' && look.eqTarget === target} turn={on => toggle(power, on)} open={() => show({ eqTarget: target, tab: 'eq' })} />
             {children}
-            <CapSwitch art="switch_mute" name={`${title} mute`} keys={outputs.map(o => o + 'out/mute')} />
-            <CapSwitch art="switch_solo" name={`${title} solo`} keys={outputs.map(o => o + 'bus/solo')} />
+            <PictureCap art="switch_mute" name={`${title} mute`} on={muted} turn={on => call('setMute', channels, on)} />
+            <PictureCap art="switch_solo" name={`${title} solo`} on={solo} turn={on => call('setSolo', channels, on)} />
           </div>
         </div>
       </div>
@@ -122,7 +122,10 @@ function BatSwitch({ up }: { up: boolean }) {
 /** A square push button that lights up when it is on. Its face is a picture with both states. */
 function CapSwitch({ art, name, keys, inverted = false }: { art: string, name: string, keys: string[], inverted?: boolean }) {
   const c = control(keys[0]!), on = isOn(c) !== inverted
-  return c ? <button class={`cap picture${on ? ' on' : ''}`} role="switch" aria-checked={on} aria-label={name} title={name} style={{ backgroundImage: `url(art/desk/${art}.png)` }} onClick={() => toggle(keys, !on !== inverted)} /> : <span class="cap" />
+  return c ? <PictureCap art={art} name={name} on={on} turn={on => toggle(keys, on !== inverted)} /> : <span class="cap" />
+}
+function PictureCap({ art, name, on, turn }: { art: string, name: string, on: boolean, turn: (on: boolean) => void }) {
+  return <button class={`cap picture${on ? ' on' : ''}`} role="switch" aria-checked={on} aria-label={name} title={name} style={{ backgroundImage: `url(art/desk/${art}.png)` }} onClick={() => turn(!on)} />
 }
 
 /** Two buttons in one: the cap switches the effect on and off, the arrow opens its settings. */

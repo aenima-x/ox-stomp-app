@@ -59,7 +59,7 @@ struct Desk: View {
         let p = "AUX \(i + 1)/", target: OxModel.EQTarget = i == 0 ? .mic1 : .mic2
         return Strip(model: model, k: k, title: "Mic \(i + 1)", target: target, outputs: [p], pan: ("Pan", [p + "out/pan"]),
                      chooser: Chooser(label: "mic \(i + 1)", options: (model.controls[p + "effect_0/mic"]?.options ?? []).map(Gear.mic), index: model.mics[i], scale: k) { model.setMic(i, $0) },
-                     portrait: MicPortrait(id: Art.mics.indices.contains(model.mics[i]) ? Art.mics[model.mics[i]] : "57", muted: model.isSilent("AUX \(i + 1)"), width: 46 * k, height: 132 * k)) {
+                     portrait: MicPortrait(id: Art.mics.indices.contains(model.mics[i]) ? Art.mics[model.mics[i]] : "57", muted: model.controls[p + "out/mute"]?.isOn == true, width: 46 * k, height: 132 * k)) {
             CapSwitch(model: model, k: k, art: "switch_off_axis", label: "OFF\nAXIS", name: "Mic \(i + 1) off axis", keys: [p + "effect_0/axis"], inverted: true)
             CapSwitch(model: model, k: k, art: "switch_lo_cut", label: "LO\nCUT", name: "Mic \(i + 1) low cut", keys: [p + "effect_0/hp"])
         }
@@ -69,7 +69,7 @@ struct Desk: View {
         let sides = ["AUX 3/", "AUX 4/"], index = model.controls["AUX 3/effect_0/room_mic"]?.index ?? 0, shown = Art.room.indices.contains(index) ? Art.room[index] : Art.room[0]
         return Strip(model: model, k: k, title: "Room", target: .room, outputs: sides, pan: ("Balance", sides.map { $0 + "effect_0/room_balance" }),
                      chooser: Chooser(label: "room mic", options: Gear.roomMics, index: index, scale: k) { model.choose(sides.map { $0 + "effect_0/room_mic" }, $0) },
-                     portrait: MicPortrait(id: shown.id, gear: Art.gearRoom.indices.contains(index) ? Art.gearRoom[index] : nil, pair: shown.pair, muted: model.isSilent("AUX 3"), width: 46 * k, height: 132 * k)) {
+                     portrait: MicPortrait(id: shown.id, gear: Art.gearRoom.indices.contains(index) ? Art.gearRoom[index] : nil, pair: shown.pair, muted: model.controls["AUX 3/out/mute"]?.isOn == true, width: 46 * k, height: 132 * k)) {
             CapSwitch(model: model, k: k, art: "switch_damp", label: "DAMP", name: "Room damping", keys: sides.map { $0 + "effect_0/room_damp" })
             CapSwitch(model: model, k: k, art: "switch_lo_cut", label: "LO\nCUT", name: "Room low cut", keys: sides.map { $0 + "effect_0/room_hp" })
         }
@@ -99,7 +99,7 @@ private struct Strip<Switches: View>: View {
                 HStack(spacing: 0) {
                     portrait
                     Spacer(minLength: 0)
-                    Fader(model: model, label: "\(title) volume", keys: outputs.map { $0 + "out/gain" }, k: k, dark: model.isSilent(String(outputs[0].dropLast())))
+                    Fader(model: model, label: "\(title) volume", keys: outputs.map { $0 + "out/gain" }, k: k, dark: model.controls[outputs[0] + "out/mute"]?.isOn == true)
                     Spacer(minLength: 0)
                     VStack(spacing: 0) {
                         Knob(model: model, label: pan.label, keys: pan.keys, size: 34 * k, centered: true, pan: true, name: "\(title) \(pan.label.lowercased())", style: .init(ink: Color(white: 0.11), metal: true, scale: k))
@@ -110,8 +110,9 @@ private struct Strip<Switches: View>: View {
                             } show: { model.eqTarget = target; model.tab = .eq }.padding(.leading, 42 * k)
                             HStack(spacing: 0) { switches }
                             HStack(spacing: 0) {
-                                CapSwitch(model: model, k: k, art: "switch_mute", label: "MUTE", name: "\(title) mute", keys: outputs.map { $0 + "out/mute" }, red: true)
-                                CapSwitch(model: model, k: k, art: "switch_solo", label: "SOLO", name: "\(title) solo", keys: outputs.map { $0 + "bus/solo" })
+                                let channels = outputs.map { String($0.dropLast()) }
+                                CapButton(k: k, art: "switch_mute", label: "MUTE", name: "\(title) mute", on: model.isMuted(channels[0]), red: true) { model.setMute(channels, $0) }
+                                CapButton(k: k, art: "switch_solo", label: "SOLO", name: "\(title) solo", on: model.solo.contains(channels[0])) { model.setSolo(channels, $0) }
                             }
                         }.frame(width: 94 * k, alignment: .leading)
                     }.frame(width: 94 * k)
@@ -250,13 +251,22 @@ struct Cap: View {
 private struct CapSwitch: View {
     @ObservedObject var model: OxModel
     let k: CGFloat, art: String, label: String, name: String, keys: [String]
-    var inverted = false, red = false
+    var inverted = false
     var body: some View {
         if let c = model.controls[keys[0]] {
             let on = c.isOn != inverted
-            Button { model.set(keys, !on != inverted ? 1 : 0) } label: { Cap(k: k, label: label, on: on, art: art, red: red) }
-                .buttonStyle(.plain).help(name).accessibilityLabel(name).accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(.isToggle)
+            CapButton(k: k, art: art, label: label, name: name, on: on) { model.set(keys, $0 != inverted ? 1 : 0) }
         }
+    }
+}
+
+private struct CapButton: View {
+    let k: CGFloat, art: String, label: String, name: String, on: Bool
+    var red = false
+    let turn: (Bool) -> Void
+    var body: some View {
+        Button { turn(!on) } label: { Cap(k: k, label: label, on: on, art: art, red: red) }
+            .buttonStyle(.plain).help(name).accessibilityLabel(name).accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(.isToggle)
     }
 }
 

@@ -1,5 +1,5 @@
 // `npm run check:model`: the model's self-test against a simulated pedal, each part with its own, all at once.
-import { cleanName, freeName, knobBank, makePreset, nameProblem, numberOf, shown, side, storedName, tidyName } from '../app/controls.ts'
+import { cleanName, freeName, isMuted, knobBank, makePreset, nameProblem, numberOf, shown, side, storedName, tidyName } from '../app/controls.ts'
 import { Model, sleep, timeA, timeB, timeLink } from '../app/model.ts'
 import { parts, selfTest } from './selftest.ts'
 import { SimulatedPedal } from './simulated.ts'
@@ -68,6 +68,36 @@ async function changes() {
   same(pedal.disconnected, true, 'says goodbye')
 }
 
+async function solo() {
+  const pedal = new SimulatedPedal(), first = await connected(pedal), { model } = first, wait = () => sleep(250), all = ['AUX 1', 'AUX 2', 'AUX 3', 'AUX 4'], room = ['AUX 3', 'AUX 4']
+  const muted = () => all.filter(c => isMuted(model.state, c)), mute = (c: string) => pedal.sound.controls.get(c + '/out/mute')
+  same(pedal.heard, all, 'everything is heard')
+  model.setSolo(['AUX 2'], true); await wait(); same([pedal.heard, muted(), model.state.edited], [['AUX 2'], [], false], 'only mic 2 in solo, and not an edit')
+  model.setSolo(room, true); await wait(); same(pedal.heard, ['AUX 2', ...room], 'and the room too')
+  await model.saveAs('With a solo'); await wait()
+  const saved = [...pedal.stored.values()].at(-1)!
+  same([pedal.heard, model.state.solo, all.map(c => saved.sound.controls.get(c + '/out/mute')), model.state.notice], [['AUX 2', ...room], ['AUX 2', ...room], [0, 0, 0, 0], ''], 'saving keeps the solo and leaves it out of the preset')
+  model.setSolo(all, false); await wait(); same([pedal.heard, model.state.solo], [all, []], 'solo off')
+  model.setMute(['AUX 1'], true); await wait(); model.setSolo(['AUX 2'], true); await wait(); model.setMute(room, true); await wait()
+  same([pedal.heard, muted()], [['AUX 2'], ['AUX 1', ...room]], 'the user\'s own mutes are kept apart')
+  model.setSolo(['AUX 1'], true); await wait(); same(pedal.heard, ['AUX 1', 'AUX 2'], 'a muted channel in solo is heard')
+  model.setMute(['AUX 1'], true); await wait(); same([pedal.heard, model.state.solo], [['AUX 2'], ['AUX 2']], 'muting it takes it out')
+  model.setSolo(['AUX 2'], false); await wait(); same([pedal.heard, muted()], [['AUX 2'], ['AUX 1', ...room]], 'and they come back')
+  for (let i = 0; i < 31; i++) model.setSolo(['AUX 4'], i % 2 === 0)
+  await wait(); same([pedal.heard, model.state.solo], [['AUX 4'], ['AUX 4']], 'pressed many times')
+  const other = [...pedal.stored].find(([id]) => id !== pedal.active)![0]
+  await model.load(other); await wait(); same([pedal.heard, model.state.solo, muted(), model.state.edited], [all, [], [], false], 'loading ends it, with the mutes of the preset')
+  model.setSolo(['AUX 2'], true); await wait()
+  pedal.sound.controls.set('AUX 1/out/mute', 0); model.announced(4718, model.state.controls['AUX 1/out/mute']!.path); await wait()
+  same([model.state.solo, muted()], [[], room], 'changed on the iPad: what the pedal has stands')
+  model.setMute(room, false); await wait(); model.setMute(['AUX 1'], true); await wait(); model.setSolo(['AUX 2'], true); await wait()
+  await first.unplug(); await sleep(50); first.plug()
+  for (let i = 0; i < 80 && model.state.status !== 'connected'; i++) await sleep(50)
+  same([model.state.status, pedal.heard, model.state.solo, muted()], ['connected', ['AUX 2'], ['AUX 2'], ['AUX 1']], 'it survives unplugging')
+  await first.stop()
+  same([mute('AUX 1'), pedal.heard], [1, ['AUX 2', ...room]], 'closing puts the user\'s mutes back')
+}
+
 async function outputThatStaysMuted() {
   const pedal = new SimulatedPedal(), { model, stop } = await connected(pedal), presets = pedal.stored.size
   pedal.sound.controls.set('MASTER/out/mute', 1)
@@ -77,7 +107,7 @@ async function outputThatStaysMuted() {
 }
 
 text()
-await Promise.all([changes(), outputThatStaysMuted(), ...parts.map(async part => {
+await Promise.all([changes(), solo(), outputThatStaysMuted(), ...parts.map(async part => {
   const pedal = new SimulatedPedal(), lines: string[] = []
   for (const [path, value] of [['current_cab_selection', 15], ['current_mic1_selection', 5]] as const) pedal.edit(path, value) // changes that weren't saved
   const { model, stop } = await connected(pedal)

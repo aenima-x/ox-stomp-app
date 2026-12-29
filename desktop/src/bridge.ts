@@ -5,7 +5,7 @@ import type { State } from './app/model.ts'
 type Kind = 'keys' | 'number' | 'text' | 'flag'
 /** The model's methods the page may call, and what each one takes. */
 export const actions = {
-  set: ['keys', 'number'], choose: ['keys', 'number'], setEditing: ['keys', 'flag'], setCompressor: ['flag'], setBypass: ['flag'],
+  set: ['keys', 'number'], choose: ['keys', 'number'], setEditing: ['keys', 'flag'], setCompressor: ['flag'], setBypass: ['flag'], setMute: ['keys', 'flag'], setSolo: ['keys', 'flag'],
   setCab: ['number'], setMic: ['number', 'number'], setRigSlot: ['number', 'number'], setFootswitchMode: ['number'], dismissNotice: [],
   load: ['text'], saveAs: ['text'], replace: ['text'], rename: ['text', 'text'], delete: ['text'], assign: ['text', 'number'],
 } as const satisfies Record<string, readonly Kind[]>

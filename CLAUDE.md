@@ -56,18 +56,21 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 **OxStomp.** `OxModel` is the single `@MainActor` source of truth. Views only read it and call its methods.
 
-- Controls are keyed `"<channel>/<effect_n, out or bus>/<control>"`, e.g. `"MASTER/effect_3/mix"`, not by pedal path. Of the bus's own controls only `solo` is loaded. Linked controls are written together by passing several keys.
+- Controls are keyed `"<channel>/<effect_n or out>/<control>"`, e.g. `"MASTER/effect_3/mix"`, not by pedal path. Linked controls are written together by passing several keys.
 - Pedal → app: a notification only marks things dirty; `refresh()` then re-reads them in a loop until nothing is dirty. The pedal announces changes to every client **except the one that wrote**, so the app must update its own state after writing.
 - App → pedal: `set` coalesces values in `outbox`, keeping only the latest per control. `editing` stops incoming values from fighting a knob being dragged.
 - `write(…)` wraps preset and rig operations: it waits for pending knob writes, then reloads. `attempt` turns errors into the red `notice` and re-reads the pedal.
-- Bypass works by muting outputs, and the mutes are saved with a preset. `withOutputOpen` therefore leaves bypass briefly while saving; saving any other way produces a preset that loads silent. Loading also un-mutes the output in bypass, which `load` corrects.
-- Solo is the pedal's own (`/buses/<id>/controls/solo`), checked by ear: with a channel's level at zero, its solo silences everything. It's for listening, so it doesn't count as an edit, `withOutputOpen` takes it off while saving, and closing the app takes it off too, because nothing on the pedal shows it. Whether the pedal would save it in a preset wasn't tried; the simulated one does. `isSilent` is what the desk and the studio draw dark: muted, or not in solo while another is.
+- Bypass works by muting outputs (`MASTER`, and what the input sends to the other channels, but not those channels' own mutes), and the mutes are saved with a preset. `withOutputOpen` therefore leaves bypass briefly while saving; saving any other way produces a preset that loads silent. Loading also un-mutes the output in bypass, which `load` corrects.
+- Solo is made with mutes: the app mutes the channels that aren't in it (`setSolo`, `putMutes`) and keeps the user's own mutes apart (`ownMutes`), which is what the MUTE buttons show. `out/mute` is what the pedal has, and what the desk and the studio draw dark. A solo isn't an edit and is never saved: the user's mutes go back while saving, before loading or assigning, and when closing the app. If something else changes the preset or those mutes, the solo ends and what the pedal has stands. If the app is killed, the others stay muted, and their MUTE buttons show it.
+- Don't use the pedal's own solo (`/buses/<id>/controls/solo`). Tried by ear on 2026-12-29: by itself it silences everything, the output (`MASTER`) included, and with `solo_safe` on for the input and `MASTER` it changes nothing.
+- To check by ear what a control does, choose steps where a wrong guess sounds different from a right one, and wait for the answer to each. Two wrong versions of solo came from not doing it.
 - The on/off of each channel in the official iPad app is `out/mute`, the other way round. The mic effects also have a `power`, which that app doesn't touch and this one doesn't show.
 - The compressor has no power control. Its meter switch does that job, as on a real 1176: OFF is off, the other positions are on (`setCompressor`).
 - With the delay's `pan_link` on, the pedal mirrors `pan_a` in `pan_b` and silently ignores writes to `pan_b`. `set` sends those to `pan_a` instead (`mirror(of:)`). With `link` on, the two times move together, keeping their proportion, and only `delay_a` is sent, as the official app only lets A be moved. The pedal doesn't announce such side effects to the client that wrote, so `followers` lists what to read back.
 - With the delay's `rate` at OFF, `depth` can be written but reads "--" and has no effect.
 - The delay's `recirc` and `mix` run from -100 % to +100 %, with zero at the centre.
 - `edited` is tracked by the app, because the pedal's own dirty flag is also set by bypass. `settledAt` suppresses changes caused by loading or saving.
+- The pedal saves the values of a moment before, although reading already gives the new ones: saving right after a write stores the old value, and 100 ms later the new one. `withOutputOpen` waits 300 ms before saving, always.
 - Stored preset names carry metadata: `000000_<title>_cab<n>_mic<a>_mic<b>`. Use `Preset.clean` and `Preset.stored`.
 
 ## Windows and Linux (`desktop/`)

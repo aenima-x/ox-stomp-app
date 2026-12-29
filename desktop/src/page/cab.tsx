@@ -1,4 +1,4 @@
-import { isOn, isSilent } from '../app/controls.ts'
+import { isOn } from '../app/controls.ts'
 import { useSize } from './canvas.tsx'
 import { cabName, cabs, micArt } from './gear.ts'
 import { Knob } from './knob.tsx'
@@ -9,7 +9,7 @@ export function CabPage() {
   const ids = control('AUX 1/effect_0/cab')?.options ?? [], id = ids[pedal!.cab] ?? '', gear = cabs[id], speaker = (name: string) => ['SLOT 1', 'SLOT 2'].map(s => `${s}/effect_0/${name}`)
   const mics = ([0, 1] as const).map(i => {
     const p = `AUX ${i + 1}/`, axis = control(p + 'effect_0/axis')
-    return { art: micArt[pedal!.mics[i]], offAxis: !!axis && !isOn(axis), muted: isSilent(pedal!.controls, `AUX ${i + 1}`) }
+    return { art: micArt[pedal!.mics[i]], offAxis: !!axis && !isOn(axis), muted: isOn(control(p + 'out/mute')) }
   })
   return <div class="page">
     <Panel title="Cabinet" trailing={<div style={{ width: 390 }}><Chooser label="cabinet" options={ids.map(cabName)} index={pedal!.cab} choose={i => call('setCab', i)} help={gear && `${gear.about}. On the pedal: ${gear.original}`} /></div>}>

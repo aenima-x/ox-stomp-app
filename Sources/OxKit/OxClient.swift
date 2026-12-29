@@ -378,7 +378,6 @@ extension OxClient {
         for c in ["delete_folder", "delete_modified", "import", "export", "move", "new_folder", "save_modified", "save_control_map"] { expect(!WritePolicy.allowsPost(.engine, "/presets/devices/ox-stomp/" + c), "blocked preset \(c)") }
         expect(!WritePolicy.allowsSet(.panel, "/panel/emperor_state/registration_updated"), "blocked registration flag")
         expect(WritePolicy.allowsSet(.panel, "/panel/emperor_state/bypassed"), "bypass allowed")
-        expect(WritePolicy.allowsSet(.engine, "/devices/d/buses/b/controls/solo/normalized_value") && !WritePolicy.allowsSet(.mixer, "/mixers/a/buses/b/controls/solo/normalized_value"), "solo")
         expect(!WritePolicy.allowsSet(.mixer, "/mixers/a/buses/b/effects/effect_1/controls/meter/normalized_value"), "internal mixer is read-only")
         let rig = "/panel/emperor_state/rig_uid_6", slot = "/panel/emperor_state/rig_D_index"
         expect(WritePolicy.allowsSet(.panel, rig) && WritePolicy.allowsSet(.panel, slot) && !WritePolicy.allowsSet(.panel, "/panel/emperor_state/rig_uid_7"), "rig assignment allowed")

@@ -2,7 +2,7 @@ import { OxClient, type Port } from '../kit/client.ts'
 import { OxError } from '../kit/errors.ts'
 import { isRecord } from '../kit/message.ts'
 import { presets as presetRoot } from '../kit/policy.ts'
-import { activeUserPreset, assignLosesEdits, codesOf, cleanName, indexOf, isOn, isTaken, knobBank, makePreset, numberOf, readControl, soloKeys, storedName, tidyName, userBank, type Bank, type Control, type Preset } from './controls.ts'
+import { activeUserPreset, assignLosesEdits, codesOf, cleanName, indexOf, isOn, isTaken, isMuted, knobBank, makePreset, muteKeys, muteOf, numberOf, readControl, soloChannels, storedName, tidyName, userBank, type Bank, type Control, type Preset } from './controls.ts'
 
 export interface State {
   status: 'searching' | 'loading' | 'connected' | 'failed'
@@ -26,12 +26,16 @@ export interface State {
   /** True once something has changed since the preset was loaded or saved. */
   edited: boolean
   saving: boolean
+  /** The only channels heard, if there are any. The pedal's own solo can't do it, so the app mutes the others. */
+  solo: string[]
+  /** The channels the user had muted, while there is a solo. */
+  ownMutes: string[]
   notice: string
 }
 
 const start: State = {
   status: 'searching', problem: '', controls: {}, bypassed: true, cab: 0, mics: [0, 0], banks: [], currentPreset: '', currentPresetName: '', firmware: '',
-  footswitchMode: 0, rigSlots: [], rigKnob: [], rigPosition: 0, edited: false, saving: false, notice: '',
+  footswitchMode: 0, rigSlots: [], rigKnob: [], rigPosition: 0, edited: false, saving: false, solo: [], ownMutes: [], notice: '',
 }
 
 const panel = '/panel/emperor_state', presetFolder = presetRoot + '/presets', delay = 'MASTER/effect_2/'
@@ -90,6 +94,7 @@ export class Model {
   private sending = false
   private updating = false
   private panelWrites = 0
+  private muteWrites = 0
   private stopped = false
 
   constructor(setup: Setup) { this.setup = setup }
@@ -114,15 +119,14 @@ export class Model {
 
   /**
    * Waits for a preset being saved: leaving halfway could leave the pedal out of bypass.
-   * It also takes the solos off, because nothing on the pedal shows them.
+   * A solo ends here, or the other channels would stay muted.
    */
   async stop(): Promise<void> {
     this.stopped = true
     for (let i = 0; i < 250 && this.state.saving; i++) await sleep(20)
     const c = this.client
-    const solos = soloKeys.filter(k => isOn(this.state.controls[k]) || this.outbox.has(k)).map(k => this.state.controls[k]!.path)
     this.client = undefined
-    try { for (const path of solos) await c?.set('engine', path + '/normalized_value', 0) } catch { /* unplugged */ }
+    if (c) await this.endSolo(c).catch(() => {}) // unplugged
     await c?.disconnect()
   }
 
@@ -140,7 +144,7 @@ export class Model {
       c.onDisconnect = () => this.lost(c!)
       await c.connect()
       await this.loadAll(c)
-      if (c === this.client) this.update({ status: 'connected', problem: '', notice: '' })
+      if (c === this.client) { this.checkSolo(); this.update({ status: 'connected', problem: '', notice: '' }) }
     } catch (e) {
       if (c && c === this.client) this.client = undefined
       await c?.close()
@@ -173,8 +177,6 @@ export class Model {
         const path = `${folder}/${child}`, key = `${name}/${label}/${child}`, control = readControl(path, (await c.node('engine', path)).properties)
         if (control) { controls[key] = control; this.keyByPath.set(path, key) }
       }
-      const solo = `${name}/bus/solo`, path = `${base}/controls/solo`, control = soloKeys.includes(solo) && readControl(path, (await c.node('engine', path)).properties)
-      if (control) { controls[solo] = control; this.keyByPath.set(path, solo) }
     }
     this.update({ firmware, controls })
     await this.refreshPanel(c)
@@ -255,12 +257,16 @@ export class Model {
     let failures = 0
     for (let c = this.client; c && this.anythingDirty; c = this.client) {
       await sleep(25) // let bursts settle
-      const keys = this.dirty, panelToo = this.panelDirty, preset = this.presetDirty, knob = this.knobDirty
+      const keys = this.dirty, panelToo = this.panelDirty, preset = this.presetDirty, knob = this.knobDirty, writes = this.muteWrites, active = this.state.currentPreset
       this.dirty = new Set(); this.panelDirty = this.presetDirty = this.knobDirty = false
       try {
         if (panelToo) await this.refreshPanel(c)
         if (knob) await this.refreshKnob(c)
         if (preset) await this.refreshPreset(c)
+        if (this.state.solo.length && !this.state.saving && this.state.currentPreset !== active) { // its mutes came with it
+          this.update({ solo: [], ownMutes: [] })
+          for (const k of muteKeys) if (this.state.controls[k]) keys.add(k)
+        }
         const fresh = new Map<string, Control>()
         for (const key of keys) {
           const path = this.state.controls[key]?.path, control = path && readControl(path, (await c.node('engine', path)).properties)
@@ -268,14 +274,19 @@ export class Model {
         }
         if (c !== this.client) return
         const controls = { ...this.state.controls }
-        let edited = this.state.edited
+        let edited = this.state.edited, overruled = false
         for (const [key, control] of fresh) {
           const old = controls[key]
           if (old && (this.editing.has(key) || this.outbox.has(key))) control.normalized = old.normalized
-          if (old && !key.endsWith('/mute') && !soloKeys.includes(key) && Math.abs(old.normalized - control.normalized) > 1e-4 && performance.now() - this.settledAt > 1500) edited = true
+          if (old && this.state.solo.length && muteKeys.includes(key)) {
+            if (this.state.saving || writes !== this.muteWrites) continue // read before the solo's own mutes were sent
+            overruled ||= isOn(old) !== isOn(control)
+          }
+          if (old && !key.endsWith('/mute') && Math.abs(old.normalized - control.normalized) > 1e-4 && performance.now() - this.settledAt > 1500) edited = true
           controls[key] = control
         }
         this.update({ controls, edited })
+        if (overruled) this.update({ solo: [], ownMutes: [] }) // something else changed the mutes: what the pedal has now stands
         failures = 0
       } catch (e) {
         // Nothing may be forgotten here, or the window would show stale values.
@@ -330,8 +341,58 @@ export class Model {
     if (!on) this.readChanges(all)
   }
 
+  // Mutes and solos
+
+  /** Takes channels into the solo or out of it. It's for listening: it isn't an edit, and it's never saved. */
+  setSolo(channels: string[], on: boolean) {
+    const { solo } = this.state, asked = channels.filter(c => soloChannels.includes(c))
+    const ownMutes = soloChannels.filter(c => isMuted(this.state, c)), next = soloChannels.filter(c => asked.includes(c) ? on : solo.includes(c))
+    this.update({ solo: next, ownMutes })
+    this.putMutes(ownMutes)
+  }
+
+  /** Muting a channel in solo takes it out of the solo. */
+  setMute(channels: string[], on: boolean) {
+    const { solo } = this.state
+    if (!solo.length) return this.set(channels.map(muteOf), on ? 1 : 0)
+    const ownMutes = soloChannels.filter(c => channels.includes(c) ? on : isMuted(this.state, c))
+    this.update({ solo: on ? solo.filter(c => !channels.includes(c)) : solo, ownMutes, edited: true })
+    this.putMutes(ownMutes)
+  }
+
+  /** What the pedal must have for the solo to be heard, or for the user's own mutes if there is none. */
+  private silenced(own: string[]) { const { solo } = this.state; return solo.length ? soloChannels.filter(c => !solo.includes(c)) : own }
+  private putMutes(own: string[]) {
+    const silent = this.silenced(own)
+    this.muteWrites++
+    for (const on of [false, true]) { // first what is going to be heard, so that the sound isn't cut
+      const keys = soloChannels.filter(c => silent.includes(c) === on && isOn(this.state.controls[muteOf(c)]) !== on).map(muteOf)
+      if (keys.length) this.set(keys, on ? 1 : 0, false)
+    }
+  }
+  private async writeMutes(c: OxClient, silent: string[]) {
+    for (const ch of soloChannels) { const path = this.state.controls[muteOf(ch)]?.path; if (path) await c.set('engine', path + '/normalized_value', silent.includes(ch) ? 1 : 0) }
+  }
+
+  /** Puts the user's own mutes back and waits for it. */
+  private async endSolo(c: OxClient): Promise<void> {
+    const { solo, ownMutes } = this.state, controls = { ...this.state.controls }
+    if (!solo.length) return
+    for (const k of muteKeys) this.outbox.delete(k)
+    this.muteWrites++
+    await this.writeMutes(c, ownMutes)
+    for (const ch of soloChannels) { const k = muteOf(ch); if (controls[k]) controls[k] = { ...controls[k], normalized: ownMutes.includes(ch) ? 1 : 0 } }
+    this.update({ solo: [], ownMutes: [], controls })
+  }
+
+  /** After plugging the cable back: the solo goes on if the pedal still has its mutes. */
+  private checkSolo() {
+    const { solo, ownMutes, controls } = this.state, silent = this.silenced(ownMutes)
+    if (solo.length && soloChannels.some(c => isOn(controls[muteOf(c)]) !== silent.includes(c))) this.update({ solo: [], ownMutes: [] })
+  }
+
   /** Writes one value to every linked control. Only the latest value of each is kept while sending. */
-  set(keys: string[], value: number) {
+  set(keys: string[], value: number, edits = true) {
     if (!Number.isFinite(value)) return
     const v = Math.min(Math.max(value, 0), 1), controls = { ...this.state.controls }
     const put = (key: string, normalized: number) => { if (controls[key]) controls[key] = { ...controls[key], normalized } }
@@ -349,7 +410,7 @@ export class Model {
         this.outbox.set(panA, k === panA ? v : 1 - v)
       } else this.outbox.set(k, v)
     }
-    this.update({ controls, edited: this.state.edited || keys.some(k => !soloKeys.includes(k)) }) // a solo is for listening: it isn't saved
+    this.update({ controls, edited: this.state.edited || edits })
     void this.sendAll()
   }
 
@@ -408,6 +469,7 @@ export class Model {
     if (!c || !id) return
     this.settledAt = Infinity // what changes while loading isn't an edit
     await this.attempt(async () => {
+      await this.endSolo(c)
       const keepBypass = this.state.bypassed
       await c.loadPreset(id, this.device)
       if (!keepBypass) return
@@ -417,7 +479,6 @@ export class Model {
       await c.set('panel', panel + '/bypassed', true)
     })
     this.settled()
-    this.readChanges(soloKeys)
   }
 
   private settled() { this.settledAt = performance.now(); this.update({ edited: false }) }
@@ -484,6 +545,7 @@ export class Model {
       await this.loadPresets(c)
       if (!Number.isInteger(position) || position < 0 || position > 5 || !this.catalog.has(id)) throw new Refusal('That preset is no longer on the pedal, so it wasn’t assigned.')
       await this.refreshPanel(c)
+      await this.endSolo(c) // it may load a preset
       await c.set('panel', `${panel}/rig_uid_${position + 1}`, id)
       await sleep(500) // the pedal loads it if that position is in use
     })
@@ -500,24 +562,21 @@ export class Model {
     let done = false
     await this.attempt(async () => { await work(c); done = true })
     await this.attempt(async () => { await this.loadPresets(c); await this.refreshPreset(c); await this.refreshPanel(c) })
-    this.readChanges(soloKeys)
     this.settled()
     this.update({ saving: false, edited: !(done && marksSaved) && this.state.currentPreset === currentPreset && edited })
+    if (this.state.solo.length) this.readChanges(muteKeys)
   }
 
   /**
    * Bypass works by muting the outputs, and the mutes are part of what gets saved: a preset saved in
    * bypass would load silent. So the pedal is switched on for a moment, and nothing is saved unless it was.
-   * Solos are taken off meanwhile too, so that they never end up in a preset.
+   * With a solo on, the user's own mutes are put back meanwhile, for the same reason.
    */
   private async withOutputOpen(c: OxClient, work: () => Promise<void>): Promise<void> {
     const mute = this.state.controls[outputMute]?.path
     if (!mute) throw new Refusal("The pedal's output wasn't found, so nothing was saved.")
     const now = await c.get('panel', panel + '/bypassed/value'), wasBypassed = typeof now === 'boolean' ? now : this.state.bypassed
-    const solos: string[] = []
-    for (const k of soloKeys) { const path = this.state.controls[k]?.path; if (path && (await c.node('engine', path)).properties.normalized_value === 1) solos.push(path + '/normalized_value') }
     try {
-      for (const path of solos) await c.set('engine', path, 0)
       if (wasBypassed) await c.set('panel', panel + '/bypassed', false)
       let ready = false
       for (let i = 0; i < 30 && !ready; i++) {
@@ -525,10 +584,14 @@ export class Model {
         if (!ready) await sleep(30)
       }
       if (!ready) throw new Refusal("The pedal's output stayed muted, so nothing was saved.")
-      if (wasBypassed) await sleep(200) // the other channels follow the output
-      await work()
+      const solo = this.state.solo.length > 0
+      try {
+        if (solo) await this.writeMutes(c, this.state.ownMutes)
+        await sleep(300) // the pedal saves the values of a moment before (0 ms was too soon, 100 was enough), and the other channels follow the output
+        await work()
+      } finally { if (solo) await this.writeMutes(c, this.silenced(this.state.ownMutes)) }
     } finally {
-      try { for (const path of solos) await c.set('engine', path, 1) } finally { if (wasBypassed) await c.set('panel', panel + '/bypassed', true) }
+      if (wasBypassed) await c.set('panel', panel + '/bypassed', true)
     }
   }
 
