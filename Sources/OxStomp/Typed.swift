@@ -40,6 +40,12 @@ enum Typed {
             "hi_pass": freq(power(18.87, 22000), ["off": 0]), "lo_pass": freq(power(20, 23332), ["off": 1]),
             "rate": .init(at: { $0 <= 0.25 ? 0.8 * $0 : $0 <= 0.75 ? 0.2 * pow(15, 2 * $0 - 0.5) : 3 * pow(10, 4 * $0 - 3) }, units: hertz, words: ["off": 0]),
             "depth": .init(at: line(0, 100), units: percent)]
+        // The short modes have their own times, and their feedback is a percentage. The other controls read the same in every mode.
+        for id in ["delay_a", "delay_b"] {
+            s[id + "@CHORUS"] = .init(at: { max(0.14, 125 * $0) }, units: time, kind: .time, most: 3)
+            s[id + "@FLANGER"] = .init(at: power(0.1423, 45), units: time, kind: .time, most: 3)
+        }
+        for mode in ["@CHORUS", "@FLANGER"] { s["recirc" + mode] = .init(at: line(-100, 100), units: percent) }
         s["pre_delay"] = .init(at: taper(0, 50, 250), units: time)
         s["effect_3/mix"] = .init(at: wet, units: percent)
         s["bass"] = tone; s["treble"] = tone
@@ -56,6 +62,13 @@ enum Typed {
     private static func scale(_ key: String) -> Scale? {
         let parts = key.split(separator: "/").suffix(2).map(String.init)
         return scales[parts.joined(separator: "/")] ?? parts.last.flatMap { scales[$0] }
+    }
+
+    /// The key to pass below: the delay's times and feedback carry its mode in the short ones, such as "MASTER/effect_2/delay_a@CHORUS".
+    static func key(_ key: String, _ controls: [String: Control]) -> String {
+        let p = "MASTER/effect_2/"
+        guard [p + "delay_a", p + "delay_b", p + "recirc"].contains(key), let c = controls[p + "mode"], c.options.indices.contains(c.index), ["CHORUS", "FLANGER"].contains(c.options[c.index]) else { return key }
+        return key + "@" + c.options[c.index]
     }
 
     /// What the pedal reads at a position, in the first unit. For the checks.
@@ -82,6 +95,7 @@ enum Typed {
         }
         guard let scale = scale(key) else { return nil }
         if let x = scale.words[t] { return x }
+        if shows.contains("/") { return nil } // synced to the tempo, it goes by notes, such as 1/8
         var v: Double
         if scale.kind == .pan {
             var side: Character?
@@ -193,7 +207,7 @@ struct Reading: View {
         guard typing.open else { return }
         let now = typing.text.trimmingCharacters(in: .whitespaces)
         if now == text { return typing.close() }
-        if let c = model.controls[keys[0]], let x = Typed.position(keys[0], shows: c.shown, options: c.options, now) { typing.close(); model.set(keys, x) }
+        if let c = model.controls[keys[0]], let x = Typed.position(Typed.key(keys[0], model.controls), shows: c.shown, options: c.options, now) { typing.close(); model.set(keys, x) }
         else if leaving { typing.close() }
         else { typing.wrong = true; focused = true }
     }

@@ -1,6 +1,6 @@
 {
   "name": "ox-stomp-desktop",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "productName": "OX Stomp",
   "private": true,
   "description": "Controls a Universal Audio OX Stomp pedal over USB-C",

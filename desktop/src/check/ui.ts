@@ -1,9 +1,11 @@
-import type { BrowserWindow, KeyboardInputEvent } from 'electron'
+import { dialog, type BrowserWindow, type KeyboardInputEvent } from 'electron'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { indexOf, isOn, muteKeys, userBank } from '../app/controls.ts'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { freeName, indexOf, isOn, muteKeys, userBank } from '../app/controls.ts'
 import { bandNames, bands, freqAt, freqPosition, gainAt, gainPosition, graph, type Band } from '../app/eq.ts'
-import { readingAt } from '../app/typed.ts'
+import { readingAt, scaleKey } from '../app/typed.ts'
 import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '../app/model.ts'
 
 /** Uses the page as a person would, with mouse events, and compares with the model. Controls are found by their accessible name. */
@@ -39,7 +41,7 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     await sleep(60); if (key) stroke(key)
     await sleep(150)
   }
-  const reads = (key: string) => readingAt(key, at(key))!, open_ = () => run<boolean>(`!!document.querySelector('.reading input')`)
+  const reads = (key: string) => readingAt(scaleKey(key, k => s().controls[k]), at(key))!, open_ = () => run<boolean>(`!!document.querySelector('.reading input')`)
 
   for (let i = 0; i < 200 && s().status !== 'connected'; i++) await sleep(50)
   check(`connected, ${Object.keys(s().controls).length} controls`, s().status === 'connected')
@@ -184,7 +186,10 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     }
     // Typed values: with a unit, against the linked time, and nothing to type while the rate is off.
     await open('Delay')
-    await write('TIME A', '1.5 s', 'Return'); check('a time typed, and the linked one', Math.abs(readingAt(timeA, at(timeA))! - 1500) < 0.1 && Math.abs(at(timeA) - at(timeB)) < 1e-6)
+    const feedback = 'MASTER/effect_2/recirc' // the mode is still CHORUS here
+    await write('TIME A', '20', 'Return'); await write('FEEDBACK', '40 %', 'Return'); check(`typed in CHORUS: ${reads(timeA)} ms, ${reads(feedback)} %`, Math.abs(at(timeA) - 0.16) < 1e-4 && Math.abs(at(feedback) - 0.7) < 1e-4)
+    await click('Mode FLANGER'); await write('TIME A', '45', 'Return'); check(`typed in FLANGER: ${reads(timeA)} ms`, at(timeA) === 1)
+    await click('Mode DUAL DELAY'); await write('TIME A', '1.5 s', 'Return'); check('a time typed, and the linked one', Math.abs(reads(timeA) - 1500) < 0.1 && Math.abs(at(timeA) - at(timeB)) < 1e-6)
     await click('TIME A value'); await picture('typing-delay'); stroke('Escape'); await sleep(100)
     check('no depth to type with the rate off', at('MASTER/effect_2/rate') > 0 || !await run<boolean>(`!!document.querySelector('[aria-label="MOD DEPTH value"]')`))
     await open('EQ'); await write('Mid frequency', '3.5k', 'Return'); check('a frequency typed', Object.keys(s().controls).some(k => k.endsWith('mf_freq') && Math.abs(readingAt(k, at(k))! - 3500) < 1))
@@ -250,6 +255,19 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     await menuOf('Renamed Test'); await press('Delete…', '.menu'); check('Delete asks', await question() === 'Delete “Renamed Test”?')
     await press('Cancel', 'dialog'); check('Cancel keeps it', titles().includes('Renamed Test'))
     await menuOf('Renamed Test'); await press('Delete…', '.menu'); await press('Delete', 'dialog'); await saved(); check('Delete', !titles().includes('Renamed Test') && titles().length === before)
+    // Files, with the system's dialogs answered from here.
+    const folder = mkdtempSync(join(tmpdir(), 'oxstomp-')), path = join(folder, 'Mine.oxstomp'), asked: string[] = [], gain = 'AUX 1/out/gain'
+    dialog.showSaveDialog = (async (_: unknown, o: Electron.SaveDialogOptions) => { asked.push(basename(o.defaultPath!)); return { canceled: false, filePath: path } }) as unknown as typeof dialog.showSaveDialog
+    dialog.showOpenDialog = (async () => { asked.push('open'); return { canceled: false, filePaths: [path] } }) as unknown as typeof dialog.showOpenDialog
+    const level = at(gain), title = s().currentPresetName; await click('Preset actions'); await picture('menu-files'); await press('Export to File…', '.menu')
+    for (let i = 0; i < 60 && !existsSync(path); i++) await sleep(50)
+    check(`exported, as ${asked}`, existsSync(path) && asked.join() === title + '.oxstomp' && JSON.parse(readFileSync(path, 'utf8')).controls[gain][0] === level)
+    await drag('Mic 1 pan', 0, 19); await drag('Mic 1 volume', 0, 38); check('a change to lose', s().edited && at(gain) !== level)
+    await click('Preset actions'); await press('Import from File…', '.menu'); check('importing over changes asks first', await question() === 'Import a preset?' && asked.length === 1); await picture('import')
+    await press('Choose File…', 'dialog'); await sleep(200); await saved()
+    check('imported', at(gain) === level && s().edited && s().imported === title && !s().notice && /imported, not saved yet/.test(await run<string>(`document.querySelector('.title p').textContent`))); await picture('imported')
+    await press('Save As…'); check('its name is the one suggested', await run<string>(`document.querySelector('dialog input').value`) === freeName(s().banks, title)); await key('Escape')
+    rmSync(folder, { recursive: true })
     const factory = s().banks.at(-1)!.presets.find(p => !p.isUser)!
     await menuOf(factory.title); check('a factory preset can only be assigned', await run<boolean>(`!!document.querySelector('.menu') && ![...document.querySelectorAll('.menu button')].some(e => /Rename|Delete/.test(e.textContent))`)); await key('Escape')
   }

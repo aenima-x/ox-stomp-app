@@ -16,6 +16,10 @@ struct OxStompApp: App {
             CommandGroup(replacing: .sidebar) {
                 Button(model.showsPresets ? "Hide Presets" : "Show Presets") { PresetToggle.toggle(model) }.keyboardShortcut("s", modifiers: [.control, .command])
             }
+            CommandGroup(replacing: .importExport) {
+                Button("Import from File…") { model.askImport() }.disabled(!ready)
+                Button("Export to File…") { PresetFile.export(model) }.disabled(!ready)
+            }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { if let p = model.userPreset { model.prompt = .replace(p) } else { model.askSaveAs() } }.keyboardShortcut("s").disabled(!ready)
                 Button("Save As…") { model.askSaveAs() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!ready)
@@ -79,7 +83,7 @@ extension Delegate {
         let part = ProcessInfo.processInfo.environment["OX_PART"] // "pictures" or "clicks" runs half of this, so both can run at once
         model.tab = .cab
         if part != "clicks", let p = model.banks.first(where: { $0.id == Bank.user })?.presets.first {
-            for (name, prompt) in [("saveas", OxModel.Prompt.saveAs), ("replace", .replace(p)), ("rename", .rename(p)), ("delete", .delete(p))] {
+            for (name, prompt) in [("saveas", OxModel.Prompt.saveAs), ("replace", .replace(p)), ("rename", .rename(p)), ("delete", .delete(p)), ("import", .importFile)] {
                 model.draftName = p.title; model.prompt = prompt
                 try? await Task.sleep(for: .milliseconds(700))
                 if let s = window.attachedSheet?.contentView, let rep = s.bitmapImageRepForCachingDisplay(in: s.bounds) {
@@ -219,6 +223,18 @@ extension Delegate {
         // Typing a value: Return sets it, Escape doesn't, and what isn't a value stays there. The formulas, against what a real pedal read.
         let sums = Typed.check("desktop/src/check/measured.json")
         print("typed values: \(sums.count) checked, \(sums.wrong.isEmpty ? "right" : "WRONG: " + sums.wrong.prefix(6).joined(separator: "; "))")
+        // A file: exported, the sound changed, and imported again.
+        let files = PresetFile.check("desktop/src/check/files.json"), gain0 = model.controls["AUX 1/out/gain"]?.normalized, cab0 = model.cab, text = await model.exportPreset()?.text ?? ""
+        model.set(["AUX 1/out/gain"], 0.2); model.setCab((cab0 + 1) % 22); await model.importPreset(text)
+        print("preset files: \(files.count) checked \(files.wrong.prefix(4)), \(text.split(separator: "\n").count) lines, imported “\(model.imported)”; \(files.wrong.isEmpty && !model.imported.isEmpty && model.edited && model.notice == nil && model.cab == cab0 && model.controls["AUX 1/out/gain"]?.normalized == gain0 ? "right" : "WRONG")")
+        picture("imported")
+        // The system's dialogs open, also right after the question, and cancelling them changes nothing.
+        model.askImport(); try? await Task.sleep(for: .milliseconds(700)); let asked = model.prompt == .importFile
+        model.prompt = nil; PresetFile.open(model); try? await Task.sleep(for: .milliseconds(1500))
+        let opens = window.attachedSheet as? NSOpenPanel; opens?.cancel(nil); try? await Task.sleep(for: .milliseconds(900))
+        PresetFile.export(model); try? await Task.sleep(for: .milliseconds(1500))
+        let saves = window.attachedSheet as? NSSavePanel, suggested = saves?.nameFieldStringValue ?? "-"; saves?.cancel(nil); try? await Task.sleep(for: .milliseconds(900))
+        print("file dialogs: asked \(asked), open \(opens != nil), save as “\(suggested)”; \(asked && opens != nil && saves != nil && !(saves is NSOpenPanel) && suggested.hasPrefix(model.imported) && window.attachedSheet == nil && model.notice == nil ? "right" : "WRONG")")
         func field() -> NSTextView? { window.firstResponder as? NSTextView }
         func write(_ at: CGPoint, _ text: String, _ key: Selector?) async -> Bool {
             await click(at.x, at.y, 14)
@@ -296,6 +312,11 @@ extension Delegate {
         let times = [OxModel.timeA, OxModel.timeB].map { model.controls[$0]?.normalized ?? -1 }
         model.set([OxModel.timeA], 0.5); await drag(452, 300); let t2 = [OxModel.timeA, OxModel.timeB].map { model.controls[$0]?.normalized ?? -1 }
         print("key delay times, linked: \(times) -> \(t2); \(times[0] == times[1] && t2[1] < 0.5 && abs(t2[0] - t2[1]) < 1e-6 ? "right" : "WRONG")")
+        // What is typed goes by the mode it's in.
+        let modeKey = "MASTER/effect_2/mode", mode0 = model.controls[modeKey]?.index ?? 0
+        let typedIn = [0, 3, 4].map { n -> Double in model.choose([modeKey], n); return Typed.position(Typed.key(OxModel.timeA, model.controls), shows: "20.0 ms", "20") ?? -1 }
+        model.choose([modeKey], mode0)
+        print("key delay times typed in dual, chorus and flanger: \(typedIn); \(zip(typedIn, [0.00667, 0.16, 0.859]).allSatisfy { abs($0 - $1) < 1e-3 } ? "right" : "WRONG")")
         await click(991, 428, 13); let wave = model.controls["MASTER/effect_2/lfo"]?.index
         print("key delay LFO: triangle 90 is position \(wave ?? -1); \(wave == 4 ? "right" : "WRONG")")
         picture("pans")

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { indexOf, isMuted, isOn, muteKeys, soloChannels, storedName, userBank, type Control, type Preset } from '../app/controls.ts'
-import { typed as positionOf } from '../app/typed.ts'
+import { scaleKey, typed as positionOf } from '../app/typed.ts'
 import { outputMute, panA, panB, panLink, sleep, timeA, timeB, timeLink, type Model } from '../app/model.ts'
 
 const panel = '/panel/emperor_state', mix = 'MASTER/effect_3/mix', rate = 'MASTER/effect_2/rate', depth = 'MASTER/effect_2/depth'
-export const parts = ['controls', 'delay', 'depth', 'typed', 'presets', 'rigs'] as const
+export const parts = ['controls', 'delay', 'depth', 'typed', 'presets', 'files', 'rigs'] as const
 export type Part = typeof parts[number]
 
 /** Drives the pedal through the same calls the interface uses, then puts everything back. The Mac app's test, in parts. */
@@ -124,17 +124,17 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
   /** Types a value for one control of each kind, in bypass, and compares with what the pedal then reads. */
   async function typed() {
     const list = (JSON.parse(readFileSync(new URL('measured.json', import.meta.url), 'utf8')) as { pedal: [string[], string, string][] }).pedal
-    const keys = [...list.flatMap(l => l[0]), timeA, timeB], was = keys.map(at), link0 = at(timeLink), wrong: string[] = []
+    const mode = 'MASTER/effect_2/mode', keys = [mode, ...list.flatMap(l => l[0]).filter(k => k !== mode), timeA, timeB], was = keys.map(at), link0 = at(timeLink), wrong: string[] = []
     model.setBypass(true); await sleep(500)
     for (const [k, text, wanted] of list) {
-      const x = positionOf(k[0]!, control(k[0]!)!, text)
+      const c = control(k[0]!)!, x = k[0] === mode ? c.options.indexOf(text) / (c.options.length - 1) : positionOf(scaleKey(k[0]!, control), c, text)
       if (x === undefined) { wrong.push(`${k[0]}: ${text} refused`); continue }
       model.set(k, x); await sleep(250)
       for (const one of k) { const t = (await pedal(one)).text; if (t !== wanted && !(/^[-\d.]+$/.test(t) && near(Number(t), Number(wanted)))) wrong.push(`${one}: ${text} typed, reads ${t}, not ${wanted}`) }
     }
     check(`${list.length} values typed ${wrong.join('; ')}`, !wrong.length)
     model.set([timeLink], 0); await sleep(300)
-    for (const [i, k] of keys.entries()) { model.set([k], was[i]!); await sleep(60) }
+    for (const [i, k] of keys.entries()) { model.set([k], was[i]!); await sleep(k === mode ? 300 : 60) } // the mode first: it changes the times
     await sleep(300); model.set([timeLink], link0); await sleep(300); model.setBypass(bypass0); await sleep(400)
     const left = []; for (const [i, k] of keys.entries()) if (!near((await pedal(k)).value, was[i]!)) left.push(k)
     check(`typed values restored ${left}`, !left.length)
@@ -177,6 +177,28 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     check('all other presets untouched', others.every(q => now.has(key(q))))
   }
 
+  /** Exports a sound with a bit of everything, loads another preset and imports the file over it: the pedal must have the same as before. */
+  async function files() {
+    const everything = async () => { const v: Record<string, number> = {}; for (const k of Object.keys(s().controls)) if (k !== outputMute) v[k] = (await pedal(k)).value; return v }
+    const d = 'MASTER/effect_2/', active = s().currentPreset, other = all().find(p => !p.isUser && p.id !== active)!
+    model.setBypass(true); model.set([timeLink], 0); await sleep(300)
+    model.choose([d + 'mode'], 3); await sleep(300)
+    model.set([timeA], 0.16); model.set([timeB], 0.4); model.set([d + 'recirc'], 0.7); model.setCab((s().cab + 5) % 22); model.setMic(0, (s().mics[0] + 1) % 7); model.set(['MASTER/effect_0/lf_gain'], 0.7); model.setMute(['AUX 3', 'AUX 4'], true); await sleep(300)
+    model.set([timeLink], 1); await sleep(600)
+    const was = await everything(), count = Object.keys(was).length, names = `${s().cab},${s().mics}`, file = await model.exportPreset()
+    if (!file) return check(`exporting (${s().notice || '-'})`, false)
+    const device = control(outputMute)!.path.split('/')[2]!
+    check('the file has no identifiers', !file.text.includes(device) && !file.text.includes(active))
+    await model.load(other.id); await sleep(2500)
+    const between = await everything(); check('another sound', Object.keys(was).some(k => !near(between[k]!, was[k]!)))
+    const start = performance.now(); await model.importPreset(file.text); const took = (performance.now() - start) / 1000
+    await sleep(600)
+    const now = await everything(), wrong = Object.keys(was).filter(k => !near(now[k]!, was[k]!))
+    check(`imported in ${took.toFixed(1)} s: the same ${count} values ${wrong.slice(0, 5)}`, !wrong.length && `${s().cab},${s().mics}` === names)
+    check("as changes that aren't saved, still in bypass", s().edited && s().imported !== '' && s().currentPreset === other.id && s().bypassed && muted() && (await pedal(outputMute)).value === 1)
+    check('the window shows it', Object.keys(now).every(k => near(at(k), now[k]!)))
+  }
+
   /** Assigns other presets to every position and every footswitch rig, then puts them back. */
   async function rigs() {
     const stored = async () => { const a: unknown[] = []; for (const k of [1, 2, 3, 4, 5, 6].map(n => `rig_uid_${n}`).concat([...'ABCD'].map(l => `rig_${l}_index`))) a.push(await panelValue(k)); return a }
@@ -204,7 +226,7 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     check('assignments restored', same(await stored(), was) && same(ids(), knob.map(p => p.id)) && same(s().rigSlots, slots))
   }
 
-  const work: Record<Part, () => Promise<void>> = { controls, delay, depth: modulation, typed, presets, rigs }
+  const work: Record<Part, () => Promise<void>> = { controls, delay, depth: modulation, typed, presets, files, rigs }
   for (const part of parts) if (chosen.includes(part)) { say(`-- ${part}`); try { await work[part]() } catch (e) { check(`${part}: ${e}`, false) } }
 
   say('-- putting everything back')

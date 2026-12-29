@@ -2,6 +2,7 @@ import { OxClient, type Port } from '../kit/client.ts'
 import { OxError } from '../kit/errors.ts'
 import { isRecord } from '../kit/message.ts'
 import { presets as presetRoot } from '../kit/policy.ts'
+import { agrees, inFile, inOrder, readFile, writeFile, type Sound } from './file.ts'
 import { activeUserPreset, assignLosesEdits, codesOf, cleanName, indexOf, isOn, isTaken, isMuted, knobBank, makePreset, muteKeys, muteOf, numberOf, readControl, soloChannels, storedName, tidyName, userBank, type Bank, type Control, type Preset } from './controls.ts'
 
 export interface State {
@@ -26,6 +27,8 @@ export interface State {
   /** True once something has changed since the preset was loaded or saved. */
   edited: boolean
   saving: boolean
+  /** The name in the file the current sound came from, until it's saved or another preset is loaded. */
+  imported: string
   /** The only channels heard, if there are any. The pedal's own solo can't do it, so the app mutes the others. */
   solo: string[]
   /** The channels the user had muted, while there is a solo. */
@@ -35,7 +38,7 @@ export interface State {
 
 const start: State = {
   status: 'searching', problem: '', controls: {}, bypassed: true, cab: 0, mics: [0, 0], banks: [], currentPreset: '', currentPresetName: '', firmware: '',
-  footswitchMode: 0, rigSlots: [], rigKnob: [], rigPosition: 0, edited: false, saving: false, solo: [], ownMutes: [], notice: '',
+  footswitchMode: 0, rigSlots: [], rigKnob: [], rigPosition: 0, edited: false, saving: false, imported: '', solo: [], ownMutes: [], notice: '',
 }
 
 const panel = '/panel/emperor_state', presetFolder = presetRoot + '/presets', delay = 'MASTER/effect_2/'
@@ -320,7 +323,7 @@ export class Model {
 
   private async refreshPreset(c: OxClient): Promise<void> {
     const p = (await c.node('engine', '/devices/' + this.device)).properties, uid = text(p.preset_uid)
-    if (uid !== this.state.currentPreset) this.settled()
+    if (uid !== this.state.currentPreset) { this.settled(); this.update({ imported: '' }) }
     // After renaming, the pedal keeps the old name here until the preset is loaded again.
     this.update({ currentPreset: uid, currentPresetName: this.known.get(uid)?.title ?? cleanName(text(p.preset_name)) })
   }
@@ -472,6 +475,7 @@ export class Model {
       await this.endSolo(c)
       const keepBypass = this.state.bypassed
       await c.loadPreset(id, this.device)
+      this.update({ imported: '' })
       if (!keepBypass) return
       // Loading un-mutes the output even in bypass, and re-sending "true" is ignored, so switch it off and on again.
       await sleep(150)
@@ -536,6 +540,76 @@ export class Model {
     })
   }
 
+  // Files
+
+  /** For what goes wrong with a file. */
+  tell(notice: string) { this.update({ notice }) }
+
+  /** The current sound as a file. Everything is read again, so that it carries what the pedal has. */
+  async exportPreset(): Promise<{ name: string, text: string } | undefined> {
+    const c = this.client
+    if (!c || this.state.saving) return undefined
+    let file: { name: string, text: string } | undefined
+    await this.attempt(async () => {
+      for (let i = 0; i < 100 && (this.sending || this.outbox.size); i++) await sleep(20)
+      await this.refreshPanel(c)
+      const controls = await this.readControls(c, Object.keys(this.state.controls).filter(inFile)), s = this.state, sound: Sound = { name: s.imported || s.currentPresetName || 'Preset', cab: s.cab, mics: s.mics, controls: {} }
+      for (const [k, control] of Object.entries(controls)) sound.controls[k] = control.normalized
+      // A solo isn't part of the sound: the user's own mutes are.
+      if (s.solo.length) for (const ch of soloChannels) { const k = muteOf(ch), on = s.ownMutes.includes(ch); if (controls[k]) { sound.controls[k] = on ? 1 : 0; controls[k] = { ...controls[k], text: controls[k].options[on ? 1 : 0] ?? '' } } }
+      file = { name: sound.name, text: writeFile(sound, controls, s.firmware) }
+    })
+    return file
+  }
+
+  private async readControls(c: OxClient, keys: string[]): Promise<Record<string, Control>> {
+    const all: Record<string, Control> = {}
+    for (const key of keys) {
+      const path = this.state.controls[key]?.path, control = path && readControl(path, (await c.node('engine', path)).properties)
+      if (control) all[key] = control
+    }
+    return all
+  }
+
+  /** Puts a file's sound on the pedal, as changes that aren't saved: no preset is touched. */
+  async importPreset(text: string): Promise<void> {
+    let file: ReturnType<typeof readFile>
+    try { file = readFile(text, this.state.controls) } catch (e) { return this.tell(messageOf(e)) }
+    let begun = false, left: number | undefined
+    await this.write(false, async c => {
+      await this.endSolo(c)
+      begun = true
+      left = await this.putSound(c, file)
+    })
+    if (begun) this.update({ edited: true }) // even if it stopped halfway
+    if (left === undefined) return
+    this.update({ imported: file.name })
+    if (left || file.skipped) this.tell(`“${file.name}” was imported, but ${left || file.skipped} of its settings ${left ? "didn't stay on the pedal" : "don't match this pedal's, and were left alone"}. It may sound different.`)
+  }
+
+  /** Writes it with the output muted, because halfway it's neither one sound nor the other. Gives how many controls the pedal didn't take. */
+  private async putSound(c: OxClient, sound: Sound): Promise<number> {
+    const output = this.state.controls[outputMute]?.path
+    if (!output) throw new Refusal("The pedal's output wasn't found, so nothing was changed.")
+    const put = (path: string, v: number) => c.set('engine', path + '/normalized_value', v), at = (key: string) => this.state.controls[key]!.path
+    await put(output, 1)
+    try {
+      for (const [k, v] of [['current_cab_selection', sound.cab], ['current_mic1_selection', sound.mics[0]], ['current_mic2_selection', sound.mics[1]]] as const) await c.set('panel', `${panel}/${k}`, v)
+      const keys = Object.keys(sound.controls), { links } = inOrder(keys)
+      let left = keys
+      for (let pass = 0; pass < 4 && left.length; pass++) { // some values settle a moment after others are written
+        for (const k of links) await put(at(k), 0)
+        for (const k of inOrder(left).rest) await put(at(k), sound.controls[k]!)
+        for (const k of links) await put(at(k), sound.controls[k]!)
+        await sleep(200)
+        const now = await this.readControls(c, Object.keys(this.state.controls).filter(k => k !== outputMute))
+        this.update({ controls: { ...this.state.controls, ...now } })
+        left = keys.filter(k => !now[k] || !agrees(now[k], sound.controls[k]!))
+      }
+      return left.length
+    } finally { if (await c.get('panel', panel + '/bypassed/value') !== true) await put(output, 0) }
+  }
+
   // Assigning rigs
 
   assignNeedsAsking(position: number) { return assignLosesEdits(this.state, position) }
@@ -564,6 +638,7 @@ export class Model {
     await this.attempt(async () => { await this.loadPresets(c); await this.refreshPreset(c); await this.refreshPanel(c) })
     this.settled()
     this.update({ saving: false, edited: !(done && marksSaved) && this.state.currentPreset === currentPreset && edited })
+    if (done && marksSaved) this.update({ imported: '' })
     if (this.state.solo.length) this.readChanges(muteKeys)
   }
 

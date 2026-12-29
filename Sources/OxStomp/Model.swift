@@ -116,6 +116,8 @@ final class OxModel: ObservableObject {
     /// True once something has changed since the preset was loaded or saved.
     @Published private(set) var edited = false
     @Published private(set) var saving = false
+    /// The name in the file the current sound came from, until it's saved or another preset is loaded.
+    @Published private(set) var imported = ""
     /// The only channels heard, if there are any. The pedal's own solo can't do it, so the app mutes the others.
     @Published private(set) var solo: Set<String> = []
     /// The channels the user had muted, while there is a solo: the pedal's mutes are doing its work.
@@ -124,7 +126,7 @@ final class OxModel: ObservableObject {
     /// The question on screen, if any, and the name being typed in it.
     @Published var prompt: Prompt?
     @Published var draftName = ""
-    enum Prompt: Equatable { case saveAs, replace(Preset), rename(Preset), delete(Preset), assign(Preset, Int) }
+    enum Prompt: Equatable { case saveAs, replace(Preset), rename(Preset), delete(Preset), assign(Preset, Int), importFile }
     private var settledAt = Date.distantPast
     private var known: [String: Preset] = [:]
     private var knobRead = 0
@@ -381,7 +383,7 @@ final class OxModel: ObservableObject {
     private func refreshPreset(_ c: OxClient) async throws {
         let p = try await c.node(.engine, "/devices/" + device).properties
         let uid = p["preset_uid"] as? String ?? ""
-        if uid != currentPreset { settled() }
+        if uid != currentPreset { settled(); imported = "" }
         currentPreset = uid
         // After renaming, the pedal keeps the old name here until the preset is loaded again.
         currentPresetName = known[uid]?.title ?? Preset.clean(p["preset_name"] as? String ?? "")
@@ -523,6 +525,7 @@ final class OxModel: ObservableObject {
                 try await endSolo(c)
                 let keepBypass = bypassed
                 try await c.loadPreset(uid: preset.id, device: device)
+                imported = ""
                 guard keepBypass else { return }
                 // Loading un-mutes the output even in bypass, and re-sending "true" is ignored,
                 // so switch it off and on again.
@@ -540,7 +543,10 @@ final class OxModel: ObservableObject {
     /// The active preset, if it is one the user can replace, rename or delete.
     var userPreset: Preset? { banks.first { $0.id == Bank.user }?.presets.first { $0.id == currentPreset } }
 
-    func askSaveAs() { draftName = freeTitle(currentPresetName); prompt = .saveAs }
+    /// The active preset, the user's or not.
+    var activePreset: Preset? { currentPreset.isEmpty ? nil : banks.flatMap(\.presets).first { $0.id == currentPreset } }
+
+    func askSaveAs() { draftName = freeTitle(imported.isEmpty ? currentPresetName : imported); prompt = .saveAs }
     func askRename(_ p: Preset) { draftName = p.title; prompt = .rename(p) }
 
     private func taken(_ title: String, except uid: String? = nil) -> Bool {
@@ -602,6 +608,82 @@ final class OxModel: ObservableObject {
     }
     func isOnKnob(_ p: Preset) -> Bool { rigKnob.contains { $0.id == p.id } }
 
+    // MARK: Files
+
+    /// Asks first if the file would replace changes that aren't saved.
+    func askImport() { if edited { prompt = .importFile } else { PresetFile.open(self) } }
+
+    /// The current sound as a file. Everything is read again, so that it carries what the pedal has.
+    func exportPreset() async -> (name: String, text: String)? {
+        guard status == .connected, !saving else { return nil }
+        var file: (name: String, text: String)?
+        await attempt {
+            var all = controls.filter { PresetFile.carries($0.key) }
+            if let c = client {
+                for _ in 0..<100 where sending || !outbox.isEmpty { try? await Task.sleep(for: .milliseconds(20)) } // knobs still on their way
+                try await refreshPanel(c)
+                all = try await readControls(c, Array(all.keys))
+            }
+            // A solo isn't part of the sound: the user's own mutes are.
+            if !solo.isEmpty { for channel in Self.soloChannels { let k = Self.muteOf(channel), on = ownMutes.contains(channel) ? 1 : 0; all[k]?.normalized = Double(on); if let o = all[k]?.options, o.count > on { all[k]?.text = o[on] } } }
+            let name = !imported.isEmpty ? imported : currentPresetName.isEmpty ? "Preset" : currentPresetName
+            file = (name, PresetFile.write(.init(name: name, cab: cab, mics: mics, controls: all.mapValues(\.normalized)), all, firmware: firmware))
+        }
+        return file
+    }
+
+    private func readControls(_ c: OxClient, _ keys: [String]) async throws -> [String: Control] {
+        var all: [String: Control] = [:]
+        for key in keys { if let path = controls[key]?.path { all[key] = Control(path: path, try await c.node(.engine, path).properties) } }
+        return all
+    }
+
+    /// Puts a file's sound on the pedal, as changes that aren't saved: no preset is touched.
+    func importPreset(_ text: String) async {
+        let file: PresetFile.Sound
+        do { file = try PresetFile.read(text, controls) } catch { notice = error.localizedDescription; return }
+        var begun = false, left: Int?
+        if client == nil, status == .connected { // the demo
+            for (k, v) in file.controls { controls[k]?.normalized = v }
+            cab = file.cab; mics = file.mics; begun = true; left = 0
+        }
+        await write(marksSaved: false) { c in
+            try await self.endSolo(c)
+            begun = true
+            left = try await self.putSound(c, file)
+        }
+        if begun { edited = true } // even if it stopped halfway
+        guard let left else { return }
+        imported = file.name
+        if left + file.skipped > 0 { notice = "“\(file.name)” was imported, but \(left > 0 ? left : file.skipped) of its settings \(left > 0 ? "didn't stay on the pedal" : "don't match this pedal's, and were left alone"). It may sound different." }
+    }
+
+    /// Writes it with the output muted, because halfway it's neither one sound nor the other. Returns how many controls the pedal didn't take.
+    private func putSound(_ c: OxClient, _ sound: PresetFile.Sound) async throws -> Int {
+        let output = "MASTER/out/mute"
+        guard let mute = controls[output]?.path else { throw OxError.refused("The pedal's output wasn't found, so nothing was changed.") }
+        func put(_ path: String, _ v: Double) async throws { try await c.set(.engine, path + "/normalized_value", v) }
+        func putAll(_ keys: [String], _ v: (String) -> Double) async throws { for k in keys { if let path = controls[k]?.path { try await put(path, v(k)) } } }
+        try await put(mute, 1)
+        var failure: Error?, left = Array(sound.controls.keys)
+        do {
+            for (k, v) in [("current_cab_selection", sound.cab), ("current_mic1_selection", sound.mics[0]), ("current_mic2_selection", sound.mics[1])] { try await c.set(.panel, "\(Self.panel)/\(k)", v) }
+            let keys = left, links = PresetFile.inOrder(keys).links
+            for _ in 0..<4 where !left.isEmpty { // some values settle a moment after others are written
+                try await putAll(links) { _ in 0 }
+                try await putAll(PresetFile.inOrder(left).rest) { sound.controls[$0]! }
+                try await putAll(links) { sound.controls[$0]! }
+                try await Task.sleep(for: .milliseconds(200))
+                let now = try await readControls(c, controls.keys.filter { $0 != output })
+                controls.merge(now) { $1 }
+                left = keys.filter { k in now[k].map { !PresetFile.agrees($0, sound.controls[k]!) } ?? true }
+            }
+        } catch { failure = error }
+        if try await c.get(.panel, Self.panel + "/bypassed/value") as? Bool != true { try await put(mute, 0) }
+        if let failure { throw failure }
+        return left.count
+    }
+
     // MARK: Assigning rigs
 
     /// Asks first when it could load a preset over unsaved changes.
@@ -643,6 +725,7 @@ final class OxModel: ObservableObject {
         await attempt { try await loadPresets(c); try await refreshPreset(c); try await refreshPanel(c) }
         settled()
         if !(done && marksSaved), currentPreset == active { edited = wasEdited }
+        if done && marksSaved { imported = "" }
         saving = false
         if !solo.isEmpty { dirty.formUnion(Self.muteKeys); changed(0, "") }
     }
@@ -727,6 +810,7 @@ extension OxModel {
         await panTest(check)
         await saveTest(check)
         await assignTest(check)
+        await fileTest(check)
         if let p = all.first(where: { $0.id == preset0 }) { load(p); await settle(600) }
         check("loading in bypass stays muted", await until { currentPreset == preset0 && bypassed && muted() == true })
         setBypass(bypass0); await settle(400)
@@ -761,17 +845,18 @@ extension OxModel {
             guard let c = client, let path = controls[key]?.path, let p = try? await c.node(.engine, path).properties else { return (-1, "?") }
             return (p["normalized_value"] as? Double ?? -1, (p["string_value"] as? String ?? "?").trimmingCharacters(in: .whitespaces))
         }
-        let keys = list.flatMap { $0[0] as? [String] ?? [] } + [Self.timeA, Self.timeB], was = keys.map { controls[$0]?.normalized ?? 0 }, link0 = controls[Self.timeLink]?.normalized ?? 0, bypass0 = bypassed, shown0 = notices.count
+        let mode = "MASTER/effect_2/mode", keys = [mode] + list.flatMap { $0[0] as? [String] ?? [] }.filter { $0 != mode } + [Self.timeA, Self.timeB], was = keys.map { controls[$0]?.normalized ?? 0 }, link0 = controls[Self.timeLink]?.normalized ?? 0, bypass0 = bypassed, shown0 = notices.count
         var wrong: [String] = []
         setBypass(true); await pause(500)
         for l in list {
-            guard let k = l[0] as? [String], let text = l[1] as? String, let wanted = l[2] as? String, let c = controls[k[0]], let x = Typed.position(k[0], shows: c.shown, options: c.options, text) else { wrong.append("\(l) refused"); continue }
+            guard let k = l[0] as? [String], let text = l[1] as? String, let wanted = l[2] as? String, let c = controls[k[0]],
+                  let x = k[0] == mode ? c.options.firstIndex(of: text).map({ Double($0) / Double(c.options.count - 1) }) : Typed.position(Typed.key(k[0], controls), shows: c.shown, options: c.options, text) else { wrong.append("\(l) refused"); continue }
             set(k, x); await pause(250)
             for one in k { let t = await pedal(one).1; if t != wanted, abs((Double(t) ?? .infinity) - (Double(wanted) ?? 0)) > 1e-4 { wrong.append("\(one): \(text) typed, reads \(t), not \(wanted)") } }
         }
         check("\(list.count) values typed \(wrong.joined(separator: "; "))", wrong.isEmpty && !list.isEmpty)
         set([Self.timeLink], 0); await pause(300)
-        for (k, v) in zip(keys, was) { set([k], v); await pause(60) }
+        for (k, v) in zip(keys, was) { set([k], v); await pause(k == mode ? 300 : 60) } // the mode first: it changes the times
         await pause(300); set([Self.timeLink], link0); await pause(300); setBypass(bypass0); await pause(400)
         var left: [String] = []; for (k, v) in zip(keys, was) where abs(await pedal(k).0 - v) > 1e-4 { left.append(k) }
         check("typed values restored \(left)", left.isEmpty); check("no warnings", notices.count == shown0)
@@ -886,6 +971,27 @@ extension OxModel {
         // Rigs A to D first: the pedal only looks at them again when a position changes.
         for i in 0..<4 { setRigSlot(i, slots0[i]) }; await pause(500); for i in 0..<6 { await assign(knob0[i], to: i) }
         check("assignments restored", await stored() == was && rigKnob == knob0 && rigSlots == slots0)
+    }
+
+    /// Exports a sound with a bit of everything, loads another preset and imports the file over it: the pedal must have the same as before. In bypass.
+    private func fileTest(_ check: (String, Bool) -> Void) async {
+        func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func pedal() async -> [String: Double] { var all: [String: Double] = [:]; for (k, v) in controls where k != "MASTER/out/mute" { if let c = client, let p = try? await c.node(.engine, v.path).properties["normalized_value"] as? Double { all[k] = p } }; return all }
+        let p = "MASTER/effect_2/", active = currentPreset
+        setBypass(true); set([Self.timeLink], 0); await pause(300)
+        choose([p + "mode"], 3); await pause(300)
+        set([Self.timeA], 0.16); set([Self.timeB], 0.4); set([p + "recirc"], 0.7); setCab((cab + 5) % 22); setMic(0, (mics[0] + 1) % 7); set(["AUX 2/effect_1/mf_gain"], 0.7); setMute(["AUX 3", "AUX 4"], true); await pause(300)
+        set([Self.timeLink], 1); await pause(600)
+        let was = await pedal(), names = [cab] + mics
+        guard let file = await exportPreset(), let other = banks.flatMap(\.presets).first(where: { !$0.isUser && $0.id != active }) else { return check("exporting (\(notice ?? "-"))", false) }
+        check("the file has no identifiers", !file.text.contains(device) && !file.text.contains(active))
+        load(other); await pause(2500); let between = await pedal(); check("another sound", between != was)
+        let start = Date(); await importPreset(file.text); let took = Date().timeIntervalSince(start)
+        await pause(600)
+        let now = await pedal(), wrong = was.filter { abs((now[$0.key] ?? -1) - $0.value) > 1e-4 }.keys.sorted()
+        check("imported in \(String(format: "%.1f", took)) s: the same \(was.count) values \(wrong.prefix(5))", wrong.isEmpty && was.count > 300 && [cab] + mics == names)
+        check("as changes that aren't saved, still in bypass", edited && !imported.isEmpty && currentPreset == other.id && bypassed && controls["MASTER/out/mute"]?.isOn == true)
+        check("the window shows it", now.allSatisfy { abs((controls[$0.key]?.normalized ?? -1) - $0.value) < 1e-4 })
     }
 
     /// The pedal's own mutes of both microphones and the room, such as "1011".

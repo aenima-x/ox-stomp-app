@@ -37,6 +37,8 @@ export function patched(old: State | undefined, p: Patch): State {
 
 export interface Bridge {
   call(action: Action, ...args: unknown[]): void
+  /** Asks where, with the system's own dialog, and exports the current sound or imports one. */
+  file(what: 'import' | 'export'): void
   /** Starts the patches; the first one is complete. */
   listen(heard: (p: Patch) => void): void
   /** Makes everything smaller where the window is too small for it. */

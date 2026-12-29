@@ -3,6 +3,7 @@ import { appendFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { Model, type State } from './app/model.ts'
 import { difference, isAllowed } from './bridge.ts'
+import { presetFile } from './files.ts'
 import { RecordedPedal } from './check/recorded.ts'
 import { checkPage } from './check/ui.ts'
 import { NodePort, findPort } from './kit/serial.ts'
@@ -53,6 +54,8 @@ function connectPage() {
     void (model[name] as (...args: unknown[]) => unknown).apply(model, args as unknown[])
   })
 }
+
+ipcMain.on('file', (e, what: unknown) => { if (window && e.senderFrame?.url.startsWith(home) && (what === 'import' || what === 'export')) void presetFile(what, window, model) })
 
 async function start() {
   session.defaultSession.setPermissionRequestHandler((_, __, answer) => answer(false))

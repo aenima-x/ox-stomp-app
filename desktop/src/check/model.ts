@@ -98,6 +98,39 @@ async function solo() {
   same([mute('AUX 1'), pedal.heard], [1, ['AUX 2', ...room]], 'closing puts the user\'s mutes back')
 }
 
+/** One preset exported, another loaded, and the file imported over it: the same sound must come back. */
+async function files() {
+  const pedal = new SimulatedPedal(), { model, stop } = await connected(pedal), wait = (ms = 250) => sleep(ms), link = 'MASTER/effect_2/link', panLink = 'MASTER/effect_2/pan_link'
+  model.set([timeLink], 0); await wait(); model.set([timeB], 0.7); model.set([timeA], 0.2); model.setMute(['AUX 1'], true); await wait(); model.set([link], 1); model.set([panLink], 1); model.set(['MASTER/effect_2/mode'], 1); await wait()
+  model.setSolo(['AUX 2'], true); await wait()
+  const sound = () => { const c = new Map(pedal.sound.controls); return { cab: pedal.sound.cab, mics: [...pedal.sound.mics], controls: Object.fromEntries(c) } }, was = sound(), name = model.state.currentPresetName
+  was.controls['AUX 1/out/mute'] = 1; for (const c of ['AUX 2', 'AUX 3', 'AUX 4']) was.controls[c + '/out/mute'] = 0 // the user's own mutes, not the solo's
+  const writes = pedal.log.length, file = (await model.exportPreset())!
+  same([file.name, model.state.solo, pedal.log.slice(writes).some(l => /^(set|post)/.test(l))], [name, ['AUX 2'], false], 'exporting changes nothing')
+  same(['sim', 'aaaa', 'uid', 'MASTER/out/mute'].filter(w => file.text.includes(w)), [], 'no identifiers in the file, nor the bypass')
+  const other = [...pedal.stored].find(([id]) => id !== pedal.active)![0], stored = JSON.stringify([...pedal.stored].map(([id, p]) => [id, p.name, [...p.sound.controls]]))
+  await model.load(other); await wait(); same(JSON.stringify(sound()) === JSON.stringify(was), false, 'another sound')
+  let opened = false; const watch = setInterval(() => { if (model.state.saving && pedal.sound.controls.get('AUX 1/out/gain') !== was.controls['AUX 1/out/gain'] && pedal.sound.cab === was.cab) opened ||= pedal.sound.controls.get('MASTER/out/mute') === 0 }, 2)
+  await model.importPreset(file.text); clearInterval(watch); await wait()
+  same(sound(), was, 'the imported sound is the exported one')
+  same([opened, model.state.notice, model.state.edited, model.state.imported, model.state.currentPreset, model.state.solo], [false, '', true, name, other, []], 'imported in silence, as changes that are not saved')
+  same(Object.entries(was.controls).filter(([k, v]) => model.state.controls[k]!.normalized !== v).map(([k]) => k), [], 'and the window shows it')
+  same(JSON.stringify([...pedal.stored].map(([id, p]) => [id, p.name, [...p.sound.controls]])) === stored, true, 'no preset was touched')
+  await model.saveAs('From a File'); await wait(); same([model.state.currentPresetName, model.state.imported, model.state.edited, model.state.notice], ['From a File', '', false, ''], 'and saved')
+  model.setBypass(true); await wait(); await model.importPreset(file.text); await wait()
+  same([model.state.bypassed, pedal.value('MASTER/out/mute'), model.state.edited], [true, 1, true], 'imported in bypass, it stays muted')
+  await model.load(other); await wait(); same([model.state.imported, model.state.edited], ['', false], 'loading a preset forgets the file')
+  model.setBypass(false); await wait()
+  const before = JSON.stringify(sound()), log = pedal.log.length
+  await model.importPreset(file.text.replace(/"cabinet": \d+/, '"cabinet": 99')); await wait()
+  same([JSON.stringify(sound()) === before, pedal.log.slice(log).some(l => l.startsWith('set')), model.state.notice.includes('damaged'), model.state.edited], [true, false, true, false], 'a damaged file writes nothing'); model.dismissNotice()
+  await model.importPreset(file.text.replace(/\n    "MASTER\/effect_3\/mix".*/, '')); await wait(); same([model.state.notice.includes('1 of its settings don'), model.state.imported], [true, name], 'one setting missing is told'); model.dismissNotice()
+  pedal.faults.push('uasrv.invalid_value'); await model.load(other); await wait(); model.dismissNotice(); await model.load(other); await wait()
+  pedal.faults.push('uasrv.invalid_value'); await model.importPreset(file.text); await wait()
+  same([pedal.value('MASTER/out/mute'), model.state.notice.includes('uasrv.invalid_value'), model.state.imported, model.state.saving], [0, true, '', false], 'a refusal is shown, and the output is open again')
+  await stop()
+}
+
 async function outputThatStaysMuted() {
   const pedal = new SimulatedPedal(), { model, stop } = await connected(pedal), presets = pedal.stored.size
   pedal.sound.controls.set('MASTER/out/mute', 1)
@@ -107,7 +140,7 @@ async function outputThatStaysMuted() {
 }
 
 text()
-await Promise.all([changes(), solo(), outputThatStaysMuted(), ...parts.filter(p => p !== 'typed').map(async part => { // the simulated pedal doesn't know what each position reads
+await Promise.all([changes(), solo(), files(), outputThatStaysMuted(), ...parts.filter(p => p !== 'typed').map(async part => { // the simulated pedal doesn't know what each position reads
   const pedal = new SimulatedPedal(), lines: string[] = []
   for (const [path, value] of [['current_cab_selection', 15], ['current_mic1_selection', 5]] as const) pedal.edit(path, value) // changes that weren't saved
   const { model, stop } = await connected(pedal)

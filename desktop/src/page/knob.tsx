@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { shown, side } from '../app/controls.ts'
-import { typed } from '../app/typed.ts'
+import { scaleKey, typed } from '../app/typed.ts'
 import { Canvas } from './canvas.tsx'
 import { call, control } from './store.ts'
 
@@ -52,7 +52,7 @@ export function Reading({ name, keys, text, idle = false, style, children }: { n
   /** Something that isn't a value stays there to be corrected, unless the user has gone elsewhere. */
   const accept = (leaving: boolean) => {
     if (done.current) return // the field also loses the focus when it's taken away
-    const c = control(keys[0]!), now = field.current?.value ?? text, value = c && now.trim() !== text ? typed(keys[0]!, c, now) : undefined
+    const c = control(keys[0]!), now = field.current?.value ?? text, value = c && now.trim() !== text ? typed(scaleKey(keys[0]!, control), c, now) : undefined
     if (value !== undefined) call('set', keys, value)
     if (value !== undefined || leaving || now.trim() === text) close(); else { setWrong(true); field.current?.select() }
   }

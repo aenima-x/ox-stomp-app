@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { amount, milliseconds } from '../app/controls.ts'
 import { freqAt, freqPosition, gainAt, gainPosition, graph, qAt, response, type Band } from '../app/eq.ts'
 import { readingAt, typed } from '../app/typed.ts'
+import { agrees, fileName, inOrder, longestFile, readFile, writeFile } from '../app/file.ts'
 import { OxClient, persist } from '../kit/client.ts'
 import { FrameSplitter, decode, encode } from '../kit/cobs.ts'
 import { OxError } from '../kit/errors.ts'
@@ -224,6 +225,25 @@ function typedValues() {
   same([decay('0.8'), decay('0.95 s'), decay('9'), decay('850 ms'), decay('-1'), decay('abc')], [0.5, 1, 1, 0.5, undefined, undefined], 'the nearest step')
 }
 
+/** Preset files, which come from other people. The Mac app reads the same cases. */
+function presetFiles() {
+  const data = JSON.parse(readFileSync(new URL('files.json', import.meta.url), 'utf8')) as { here: Record<string, number>, written: string, cases: [string, string, string, number][] }
+  const control = (options: number, normalized = 0, text = '') => ({ path: '', name: '', normalized, text, options: Array.from({ length: options }, (_, i) => String(i)) })
+  const here = Object.fromEntries(Object.entries(data.here).map(([k, n]) => [k, control(n)])), read = (text: string) => { try { return readFile(text, here) } catch (e) { return (e as Error).message } }
+  for (const [what, text, refused, skipped] of data.cases) {
+    const got = read(text)
+    if (refused) expect(typeof got === 'string' && got.includes(refused), `file, ${what}: ${JSON.stringify(got)}`)
+    else expect(typeof got === 'object' && got.skipped === skipped && Object.keys(got.controls).every(k => k in data.here && k !== 'MASTER/out/mute'), `file, ${what}: ${JSON.stringify(got)}`)
+  }
+  expect(String(read(data.written + ' '.repeat(longestFile))).includes("isn't an OX Stomp preset"), 'a huge file')
+  const good = JSON.parse(data.written) as { name: string, controls: Record<string, [number, string]> }, controls = Object.fromEntries(Object.entries(good.controls).map(([k, [at, text]]) => [k, control(data.here[k]!, at, text)]))
+  same(writeFile({ name: good.name, cab: 14, mics: [2, 5], controls: Object.fromEntries(Object.entries(good.controls).map(([k, v]) => [k, v[0]])) }, controls, '2.0.2'), data.written, 'the file as written')
+  const got = read(data.written); same(typeof got === 'object' && [got.name, got.cab, got.mics, got.controls['MASTER/effect_2/mode']], ['Ñandú - "2"', 14, [2, 5], 0.75], 'and read back')
+  same([agrees(control(5, 0.75), 0.7501), agrees(control(5, 0.75), 0.5), agrees(control(0, 0.5), 0.50005), agrees(control(0, 0.5), 0.501)], [true, false, true, false], 'where a control stands')
+  same(inOrder(['a/link', 'a/time', 'a/mode', 'a/pan_link', 'a/sync']), { links: ['a/link', 'a/pan_link'], rest: ['a/mode', 'a/sync', 'a/time'] }, 'the order of writing')
+  same(['A/B: "x"?', '..', 'Solo.', 'Ñandú 2'].map(fileName), ['A-B- -x--.oxstomp', 'Preset.oxstomp', 'Solo.oxstomp', 'Ñandú 2.oxstomp'], 'names of files')
+}
+
 function equalizer() {
   const near = (a: number, b: number, by: number) => Math.abs(a - b) <= Math.abs(b) * by + 1e-9
   // Position and frequency of every band, as recorded from the pedal.
@@ -238,7 +258,7 @@ function equalizer() {
   expect(near(graph.freq(graph.x(440, 800), 800), 440, 1e-9) && near(graph.gain(graph.y(-7, 200), 200), -7, 1e-9), 'the graph, there and back')
 }
 
-framing(); messages(); policy(); readings(); typedValues(); equalizer()
+framing(); messages(); policy(); readings(); typedValues(); presetFiles(); equalizer()
 await Promise.all([retries(), conversation(), presetWrites(), faults(), silence(), lostPost(), noHandshake(), notifications()])
 console.log(bad.length ? `offline FAILED (${bad.length} of ${count}):\n  ${bad.join('\n  ')}` : `offline: OK (${count} checks)`)
 process.exit(bad.length ? 1 : 0)

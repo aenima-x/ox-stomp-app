@@ -1,7 +1,7 @@
 // Values typed by the user: what each control reads along its travel, and the position that reads what was typed.
 // Measured on the pedal, 77 positions of each control. The same as in the Mac app (Typed.swift): change both.
 import { bandNames, freqAt, gainAt, qAt } from './eq.ts'
-import type { Control } from './controls.ts'
+import { indexOf, type Control } from './controls.ts'
 
 /** `at` always grows. A number without a unit is in the first one. `words` are positions that read as text. */
 interface Scale { at: (x: number) => number, units: Record<string, number>, words?: Record<string, number>, kind?: 'freq' | 'time' | 'pan' | 'below', most?: number }
@@ -22,7 +22,7 @@ const freq = (at: Scale['at'], words?: Scale['words']): Scale => ({ at, units: {
 const pan: Scale = { at: line(-100, 100), units: {}, words: { c: 0.5, center: 0.5, centre: 0.5, '<0>': 0.5 }, kind: 'pan' }
 const time = { ms: 1, s: 1000, sec: 1000 }
 const level: Scale = { at: x => x < 0.25 ? -60 + 97.16 * x : -48 + 48 * x, units: dB, words: silent, kind: 'below' }, dial: Scale = { at: line(1, 7), units: {} }
-const delay: Scale = { at: x => Math.max(0.14, 3000 * x), units: time, kind: 'time', most: 3 }, tone: Scale = { at: line(-12, 12), units: dB }
+const delay: Scale = { at: x => Math.max(0.14, 3000 * x), units: time, kind: 'time', most: 3 }, tone: Scale = { at: line(-12, 12), units: dB }, swing: Scale = { at: line(-100, 100), units: percent }
 
 const scales: Record<string, Scale> = {
   gain: { at: segments([0, -144], [0.05, -86.1], [0.1518, -56], [0.3067, -32], [0.4713, -18], [0.5636, -12], [1, 12]), units: dB, words: silent },
@@ -31,6 +31,9 @@ const scales: Record<string, Scale> = {
   lc_freq: freq(power(20, 5000)), hc_freq: freq(power(20, 20000)),
   input: level, output: level, attack: dial, release: dial,
   delay_a: delay, delay_b: delay, level: { at: taper(-25, 0, 15), units: dB }, 'effect_2/mix': { at: mirrored(wet), units: percent },
+  // The short modes have their own times, and their feedback is a percentage. The other controls read the same in every mode.
+  ...Object.fromEntries(['delay_a', 'delay_b'].flatMap(id => [[id + '@CHORUS', { ...delay, at: (x: number) => Math.max(0.14, 125 * x) }], [id + '@FLANGER', { ...delay, at: power(0.1423, 45) }]])),
+  'recirc@CHORUS': swing, 'recirc@FLANGER': swing,
   recirc: { at: mirrored(u => 99000 * u ** 4 + 1), units: time, words: { inf: 1, '-inf': 0 }, kind: 'time', most: 99 },
   hi_pass: freq(power(18.87, 22000), { off: 0 }), lo_pass: freq(power(20, 23332), { off: 1 }),
   rate: { at: segments([0, 0], [0.25, 0.2]), units: hertz, words: { off: 0 } }, depth: { at: line(0, 100), units: percent },
@@ -44,6 +47,12 @@ for (const b of bandNames) {
   scales[b + '_q'] = b === 'lf' || b === 'hf' ? { at: line(0, 100), units: percent } : { at: qAt, units: {} }
 }
 const scaleOf = (key: string) => { const [, unit, id] = key.split('/'); return scales[`${unit}/${id}`] ?? scales[id!] }
+
+/** The key to pass below: the delay's times and feedback carry its mode in the short ones, such as "MASTER/effect_2/delay_a@CHORUS". */
+export function scaleKey(key: string, control: (key: string) => Control | undefined): string {
+  const c = /\/effect_2\/(delay_a|delay_b|recirc)$/.test(key) ? control(key.replace(/[^/]+$/, 'mode')) : undefined, mode = c?.options[indexOf(c)]
+  return mode === 'CHORUS' || mode === 'FLANGER' ? `${key}@${mode}` : key
+}
 
 /** What the pedal reads at a position, in the first unit. For the checks. */
 export const readingAt = (key: string, x: number) => scaleOf(key)?.at(x)
@@ -61,6 +70,7 @@ export function typed(key: string, c: Control, text: string): number | undefined
   if (!scale) return undefined
   const word = scale.words && Object.hasOwn(scale.words, t) ? scale.words[t] : undefined
   if (word !== undefined) return word
+  if (c.text.includes('/')) return undefined // synced to the tempo, it goes by notes, such as 1/8
   let v: number
   if (scale.kind === 'pan') {
     const m = t.match(/^([lr]?)(-?(?:\d+\.?\d*|\.\d+))([lr]?)$/)

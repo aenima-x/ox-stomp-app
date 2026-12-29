@@ -18,6 +18,7 @@ update. The app changes settings and presets on your pedal: **use it at your own
   turn the band on or off.
 - Compressor, delay and reverb as units in a rack.
 - Loads presets, and saves, renames and deletes your own. Factory presets can't be changed.
+- Exports the sound you have to a file, and imports the ones other people send you.
 - Assigns presets to the six positions of the RIG knob and to rigs A to D.
 - Sets the footswitch mode.
 
@@ -84,6 +85,10 @@ npm run package   # the installers, in desktop/dist
   `~/.config/OX Stomp/logs` on Linux.
 - **Typing a value:** click the number under a knob or a fader, type and press Return; Escape cancels. It takes what the
   app shows, such as `-6`, `420 ms`, `3.5k`, `30 L` or `OFF`. Out of range, it goes to the nearest end.
+  The delay's longest time depends on its mode: 3 s, or 125 ms in Chorus and 45 ms in Flanger, where the feedback is in %.
+- **Preset files:** “Export to File…” and “Import from File…” are in the ••• menu next to Save As, and in the File menu on a
+  Mac. A `.oxstomp` file has the sound you have at that moment, saved or not, and works on the three systems. Importing
+  one doesn't touch your presets: listen to it, and use Save As to keep it. The output is muted while it's written.
 - **Fine control:** hold Option while dragging on a Mac, or Shift on Windows and Linux.
 
 ## For developers
@@ -114,7 +119,14 @@ it contains the pedal's identifier. To make one: `cd research && python3 crawl.p
 ### Safety limits
 
 `WritePolicy` in `OxClient.swift` lists everything the app may write, and `desktop/src/kit/policy.ts` repeats it. Firmware, registration, reboot, preset folders and
-preset import are out of reach.
+the pedal's own preset import are out of reach. Importing a file only turns the same controls that the app shows.
+
+### Preset files
+
+`.oxstomp` is JSON: `format` (`oxstomp-preset`), `version` (1), `name`, `firmware`, `cabinet` and `mics` (positions in the
+pedal's lists, from 0) and `controls`, by channel, slot and control, such as `"MASTER/effect_3/mix": [0.35, "4 %"]`. The
+first value is the position, from 0 to 1, and is the one that counts; the text is for people. It has no identifiers of the
+pedal, nor the bypass, a solo or the RIG knob. Files that aren't right are refused whole, before anything is written.
 
 ### Protocol notes
 
