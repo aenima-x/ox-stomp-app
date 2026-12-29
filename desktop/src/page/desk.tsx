@@ -1,4 +1,4 @@
-import { indexOf, isOn, shown } from '../app/controls.ts'
+import { indexOf, isOn, isSilent, shown } from '../app/controls.ts'
 import { Canvas, Scale } from './canvas.tsx'
 import { micArt, micName, roomArt, roomMics } from './gear.ts'
 import { Knob, slider, useDrag } from './knob.tsx'
@@ -47,19 +47,20 @@ export function Desk({ height }: { height: number }) {
 type Children = preact.ComponentChildren
 /** One channel: its mic, fader, pan and switches. The room is two linked outputs. */
 function Strip({ title, target, outputs, pan, chooser, picture, children }: { title: string, target: EQTarget, outputs: string[], pan: [string, string[]], chooser: Children, picture?: string, children: Children }) {
-  const mute = outputs.map(o => o + 'out/mute'), muted = isOn(control(mute[0]!)), { prefixes } = equalizers[target], power = prefixes.map(p => p + 'master_enable')
+  const silent = isSilent(pedal!.controls, outputs[0]!.slice(0, -1)), { prefixes } = equalizers[target], power = prefixes.map(p => p + 'master_enable')
   return <div class="strip">
     <div class="strip-body">
       {chooser}
       <div class="strip-row">
-        <div class={`portrait${muted ? ' muted' : ''}`}>{picture && <img src={`art/gear/front_${picture}.png`} alt="" draggable={false} />}</div>
-        <Fader label={`${title} volume`} keys={outputs.map(o => o + 'out/gain')} dark={muted} />
+        <div class={`portrait${silent ? ' muted' : ''}`}>{picture && <img src={`art/gear/front_${picture}.png`} alt="" draggable={false} />}</div>
+        <Fader label={`${title} volume`} keys={outputs.map(o => o + 'out/gain')} dark={silent} />
         <div class="strip-side">
           <Knob label={pan[0]} keys={pan[1]} size={34} pan name={`${title} ${pan[0].toLowerCase()}`} look={printed} />
           <div class="caps">
-            {children}
-            <CapSwitch art="switch_mute" name={`${title} mute`} keys={mute} />
             <EffectKey label="EQ" name={`${title} equalizer`} on={isOn(control(power[0]!))} showing={look.tab === 'eq' && look.eqTarget === target} turn={on => toggle(power, on)} open={() => show({ eqTarget: target, tab: 'eq' })} />
+            {children}
+            <CapSwitch art="switch_mute" name={`${title} mute`} keys={outputs.map(o => o + 'out/mute')} />
+            <CapSwitch art="switch_solo" name={`${title} solo`} keys={outputs.map(o => o + 'bus/solo')} />
           </div>
         </div>
       </div>

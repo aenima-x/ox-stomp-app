@@ -200,9 +200,10 @@ extension Delegate {
             print("desk on \(tab.rawValue): \(s.name) fader dragged 40 points down \(l0) -> \(level(s.out))\(s.name == "room" ? ", other side \(level("AUX 4/out/") == level(s.out))" : "")" + (n < 3 ? "; mute \(m0 ?? false) -> \(muted() ?? false)" : ""))
         }
         // The other two switches of each strip.
-        for (n, x, name, key) in [(0, 155.0, "off axis", "AUX 1/effect_0/axis"), (0, 197, "low cut", "AUX 1/effect_0/hp"), (1, 155, "off axis", "AUX 2/effect_0/axis"), (1, 197, "low cut", "AUX 2/effect_0/hp"), (2, 155, "damp", "AUX 3/effect_0/room_damp"), (2, 197, "low cut", "AUX 3/effect_0/room_hp")] as [(Int, CGFloat, String, String)] {
-            let p = strip(n, x, 112), other = key.replacingOccurrences(of: "AUX 3", with: "AUX 4")
-            let a = model.controls[key]?.isOn; await click(p.x, p.y, 5); let b = model.controls[key]?.isOn, same = model.controls[other]?.isOn == b; await click(p.x, p.y, 5)
+        for (n, x, up, name, key) in [(0, 155.0, 112.0, "off axis", "AUX 1/effect_0/axis"), (0, 197, 112, "low cut", "AUX 1/effect_0/hp"), (1, 155, 112, "off axis", "AUX 2/effect_0/axis"), (1, 197, 112, "low cut", "AUX 2/effect_0/hp"), (2, 155, 112, "damp", "AUX 3/effect_0/room_damp"), (2, 197, 112, "low cut", "AUX 3/effect_0/room_hp"),
+            (0, 197, 66, "solo", "AUX 1/bus/solo"), (1, 197, 66, "solo", "AUX 2/bus/solo"), (2, 197, 66, "solo", "AUX 3/bus/solo")] as [(Int, CGFloat, CGFloat, String, String)] {
+            let p = strip(n, x, up), other = key.replacingOccurrences(of: "AUX 3", with: "AUX 4")
+            let a = model.controls[key]?.isOn; await click(p.x, p.y, 5); let b = model.controls[key]?.isOn; if n == 2, name == "solo" { picture("solo") }; let same = model.controls[other]?.isOn == b; await click(p.x, p.y, 5)
             print("desk switch \(strips[n].name) \(name): \(a != nil && b == !a! && same && model.controls[key]?.isOn == a ? "right" : "WRONG")")
         }
         // Pan reads L, C or R, and catches at the centre on its way.
@@ -217,8 +218,8 @@ extension Delegate {
         print("pan knob: \(p0) -> \(p1) (exact centre \(exact)) -> \(pan()?.side ?? "?"); texts: \(tidy)")
         // The cap only switches the effect; the arrow beside it only opens its page.
         let power = "master_enable", keys: [(name: String, at: CGPoint, on: () -> Bool?, tab: OxModel.Tab, target: OxModel.EQTarget?)] = [
-            ("mic 1 EQ", strip(0, 197, 66), { model.controls["AUX 1/effect_1/" + power]?.isOn }, .eq, .mic1), ("mic 2 EQ", strip(1, 197, 66), { model.controls["AUX 2/effect_1/" + power]?.isOn }, .eq, .mic2),
-            ("room EQ", strip(2, 197, 66), { let a = model.controls["AUX 3/effect_1/" + power]?.isOn; return a == model.controls["AUX 4/effect_1/" + power]?.isOn ? a : nil }, .eq, .room),
+            ("mic 1 EQ", strip(0, 197, 158), { model.controls["AUX 1/effect_1/" + power]?.isOn }, .eq, .mic1), ("mic 2 EQ", strip(1, 197, 158), { model.controls["AUX 2/effect_1/" + power]?.isOn }, .eq, .mic2),
+            ("room EQ", strip(2, 197, 158), { let a = model.controls["AUX 3/effect_1/" + power]?.isOn; return a == model.controls["AUX 4/effect_1/" + power]?.isOn ? a : nil }, .eq, .room),
             ("master EQ", strip(3, 91, 112), { model.controls["MASTER/effect_0/" + power]?.isOn }, .eq, .master), ("compressor", strip(3, 143, 112), { model.compressorOn }, .comp, nil),
             ("delay", strip(3, 91, 66), { model.controls["MASTER/effect_2/power"]?.isOn }, .delay, nil), ("reverb", strip(3, 143, 66), { model.controls["MASTER/effect_3/power"]?.isOn }, .reverb, nil)]
         for k in keys {

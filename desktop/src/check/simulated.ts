@@ -11,8 +11,8 @@ const cabs = names('cab', 22), mics = names('mic', 7), rooms = names('room', 6)
 /** Channel -> slot -> controls. The ones with a list have options. */
 const layout: Record<string, Record<string, Record<string, string[] | null>>> = {
   ...Object.fromEntries(['SLOT 1', 'SLOT 2'].map(n => [n, { effect_0: { input: null }, out: { gain: null, mute: ['OFF', 'ON'] } }])),
-  ...Object.fromEntries(['AUX 1', 'AUX 2'].map(n => [n, { effect_0: { cab: cabs, mic: mics, axis: ['OFF', 'ON'] }, effect_1: { master_enable: ['OFF', 'ON'] }, out: { gain: null, mute: ['OFF', 'ON'], pan: null } }])),
-  ...Object.fromEntries(['AUX 3', 'AUX 4'].map(n => [n, { effect_0: { cabinet: cabs, room_mic: rooms, room_balance: null }, effect_1: { master_enable: ['OFF', 'ON'] }, out: { gain: null, mute: ['OFF', 'ON'] } }])),
+  ...Object.fromEntries(['AUX 1', 'AUX 2'].map(n => [n, { effect_0: { cab: cabs, mic: mics, axis: ['OFF', 'ON'] }, effect_1: { master_enable: ['OFF', 'ON'] }, out: { gain: null, mute: ['OFF', 'ON'], pan: null }, bus: { solo: ['OFF', 'ON'] } }])),
+  ...Object.fromEntries(['AUX 3', 'AUX 4'].map(n => [n, { effect_0: { cabinet: cabs, room_mic: rooms, room_balance: null }, effect_1: { master_enable: ['OFF', 'ON'] }, out: { gain: null, mute: ['OFF', 'ON'] }, bus: { solo: ['OFF', 'ON'] } }])),
   MASTER: {
     effect_0: { master_enable: ['OFF', 'ON'], lf_gain: null }, effect_1: { meter: ['OFF', '+4', '+8', 'GR'], input: null },
     effect_2: { delay_a: null, delay_b: null, link: ['OFF', 'ON'], pan_a: null, pan_b: null, pan_link: ['OFF', 'ON'], mode: names('mode', 3), sync: ['OFF', 'ON'], recirc: null, rate: null, depth: null },
@@ -20,14 +20,15 @@ const layout: Record<string, Record<string, Record<string, string[] | null>>> = 
   },
 }
 const channels = Object.keys(layout), kindOf = (channel: string) => channel.startsWith('SLOT') ? 'tracks' : 'buses'
-const pathOf = (key: string) => { const [channel, slot, control] = key.split('/') as [string, string, string]; return `${device}/${kindOf(channel)}/id${channels.indexOf(channel)}/${slot === 'out' ? 'outputs/main' : 'effects/' + slot}/controls/${control}` }
+const pathOf = (key: string) => { const [channel, slot, control] = key.split('/') as [string, string, string]; return `${device}/${kindOf(channel)}/id${channels.indexOf(channel)}/${slot === 'bus' ? '' : slot === 'out' ? 'outputs/main/' : `effects/${slot}/`}controls/${control}` }
 const optionsOf = (key: string) => { const [c, s, n] = key.split('/') as [string, string, string]; return layout[c]![s]![n] ?? undefined }
 const keys = channels.flatMap(c => Object.entries(layout[c]!).flatMap(([slot, controls]) => Object.keys(controls).map(n => `${c}/${slot}/${n}`)))
+const sounding = keys.filter(k => !k.includes('/bus/')) // their places decide the starting values
 const keyOf = new Map(keys.map(k => [pathOf(k), k])), d = 'MASTER/effect_2/', outputs = channels.map(c => c + '/out/mute')
 
 /**
  * Behaves like the pedal where the app depends on it, as described in CLAUDE.md: bypass that mutes the outputs, sounds
- * that are saved with their mutes, linked times and pans, and changes announced to everyone but the client that wrote.
+ * that are saved with their mutes and solos (the real one's solos: see CLAUDE.md), linked times and pans, and changes announced to everyone but the client that wrote.
  * It says nothing about what the real one does beyond that.
  */
 export class SimulatedPedal extends FakePedal {
@@ -41,7 +42,7 @@ export class SimulatedPedal extends FakePedal {
   constructor() {
     super()
     this.piece = 4096
-    const sound = (n: number): Sound => ({ controls: new Map(keys.map((k, i) => [k, Math.fround(k.endsWith('/mute') || optionsOf(k) ? 0 : ((i * 37 + n * 11) % 90 + 5) / 100)])), cab: n % 22, mics: [n % 6, (n + 2) % 6] })
+    const sound = (n: number): Sound => ({ controls: new Map(keys.map(k => [k, Math.fround(k.endsWith('/mute') || optionsOf(k) ? 0 : ((sounding.indexOf(k) * 37 + n * 11) % 90 + 5) / 100)])), cab: n % 22, mics: [n % 6, (n + 2) % 6] })
     for (let n = 0; n < 12; n++) this.stored.set((n + 1).toString(16).padStart(32, 'a'), { name: `0000${n + 10}_Factory ${n}_cab${n % 22}_mic${n % 6}_mic${(n + 2) % 6}`, factory: n !== 10, sound: sound(n) })
     const ids = [...this.stored.keys()]
     ids.slice(0, 6).forEach((id, i) => { this.panel[`rig_uid_${i + 1}`] = id })

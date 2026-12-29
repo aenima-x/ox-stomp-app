@@ -150,9 +150,10 @@ final class OxModel: ObservableObject {
         for (path, p) in nodes {
             let parts = path.split(separator: "/").map(String.init)
             if p["type"] as? String == "device" { currentPreset = p["preset_uid"] as? String ?? ""; currentPresetName = Preset.clean(p["preset_name"] as? String ?? "") }
-            guard parts.count > 6, parts[0] == "devices", parts[parts.count - 2] == "controls",
+            guard parts.count > 5, parts[0] == "devices", parts[parts.count - 2] == "controls",
                   let channel = nodes["/" + parts[0..<4].joined(separator: "/")]?["name"] as? String, let c = Control(path: path, p) else { continue }
-            controls["\(channel)/\(parts[4] == "outputs" ? "out" : parts[5])/\(parts.last!)"] = c
+            let key = "\(channel)/\(parts[4] == "outputs" ? "out" : parts[4] == "controls" ? "bus" : parts[5])/\(parts.last!)"
+            if parts[4] != "controls" || Self.solos.contains(key) { controls[key] = c }
         }
         let all = nodes.values.filter { $0["type"] as? String == "preset" && ($0["preset_name"] as? String)?.contains("_cab") == true }
             .map { Preset(uid: $0["uid"] as? String ?? "", rawName: $0["preset_name"] as? String ?? "", isUser: $0["factory"] as? Bool == false) }.sorted { $0.title < $1.title }
@@ -195,9 +196,11 @@ final class OxModel: ObservableObject {
         }
     }
 
+    /// It also takes the solos off, because nothing on the pedal shows them.
     func shutdown() async {
-        let c = client
+        let c = client, solos = Self.solos.filter { controls[$0]?.isOn == true || outbox[$0] != nil }.compactMap { controls[$0]?.path }
         client = nil
+        for path in solos { _ = try? await c?.set(.engine, path + "/normalized_value", 0.0) }
         await c?.disconnect()
     }
 
@@ -232,6 +235,8 @@ final class OxModel: ObservableObject {
                         }
                     }
                 }
+                let solo = "\(name)/bus/solo", path = "\(base)/controls/solo"
+                if Self.solos.contains(solo), let control = Control(path: path, try await c.node(.engine, path).properties) { loaded[solo] = control; keyByPath[path] = solo }
             }
         }
         controls = loaded
@@ -331,7 +336,7 @@ final class OxModel: ObservableObject {
                 var next = controls
                 for (key, var control) in fresh {
                     if editing.contains(key) || outbox[key] != nil, let mine = controls[key] { control.normalized = mine.normalized }
-                    if let old = controls[key], !key.hasSuffix("/mute"), abs(old.normalized - control.normalized) > 1e-4, Date().timeIntervalSince(settledAt) > 1.5 { edited = true }
+                    if let old = controls[key], !key.hasSuffix("/mute"), !Self.solos.contains(key), abs(old.normalized - control.normalized) > 1e-4, Date().timeIntervalSince(settledAt) > 1.5 { edited = true }
                     next[key] = control
                 }
                 if next != controls { controls = next }
@@ -408,7 +413,7 @@ final class OxModel: ObservableObject {
                 outbox[Self.timeA] = controls[Self.timeA]!.normalized
             } else if let other = mirror(of: k) { controls[other]?.normalized = 1 - v; outbox[Self.panA] = k == Self.panA ? v : 1 - v } else { outbox[k] = v }
         }
-        edited = true
+        if !keys.allSatisfy(Self.solos.contains) { edited = true } // a solo is for listening: it isn't saved
         guard !sending else { return }
         sending = true
         Task {
@@ -430,6 +435,13 @@ final class OxModel: ObservableObject {
     /// The compressor has no power control of its own. As on a real 1176, its meter switch does it: OFF, +4, +8 or GR.
     var compressorOn: Bool { (controls[Self.compressorSwitch]?.index ?? 0) > 0 }
     func setCompressor(_ on: Bool) { if on != compressorOn { choose([Self.compressorSwitch], on ? 3 : 0) } }
+    /// Only the channels in solo are heard, if there is any. The room is two of them.
+    static let solos = (1...4).map { "AUX \($0)/bus/solo" }
+    /// Not heard, because it's muted or because others are in solo.
+    func isSilent(_ channel: String) -> Bool {
+        controls[channel + "/out/mute"]?.isOn == true || (controls[channel + "/bus/solo"]?.isOn != true && Self.solos.contains { controls[$0]?.isOn == true })
+    }
+
     static let compressorSwitch = "MASTER/effect_1/meter"
 
     func setFootswitchMode(_ i: Int) { footswitchMode = i; panelSet("right_footswitch_mode", i) }
@@ -447,7 +459,7 @@ final class OxModel: ObservableObject {
         let device = device
         settledAt = .distantFuture // what changes while loading isn't an edit
         Task {
-            defer { settled() }
+            defer { settled(); reread(Self.solos) }
             await attempt {
                 let keepBypass = bypassed
                 try await c.loadPreset(uid: preset.id, device: device)
@@ -462,6 +474,7 @@ final class OxModel: ObservableObject {
     }
 
     private func settled() { edited = false; settledAt = Date() }
+    private func reread(_ keys: [String]) { dirty.formUnion(keys.filter { controls[$0] != nil }); changed(0, "") }
 
     // MARK: Saving presets
 
@@ -568,18 +581,21 @@ final class OxModel: ObservableObject {
         var done = false
         await attempt { try await work(c); done = true }
         await attempt { try await loadPresets(c); try await refreshPreset(c); try await refreshPanel(c) }
-        settled()
+        settled(); reread(Self.solos)
         if !(done && marksSaved), currentPreset == active { edited = wasEdited }
     }
 
     /// Bypass works by muting the outputs, and the mutes are part of what gets saved: a preset saved in
     /// bypass would load silent. So the pedal is switched on for a moment, and nothing is saved unless it was.
+    /// Solos are taken off meanwhile too, so that they never end up in a preset.
     private func withOutputOpen(_ c: OxClient, _ work: () async throws -> Void) async throws {
         guard let mute = controls["MASTER/out/mute"]?.path else { throw OxError.refused("The pedal's output wasn't found, so nothing was saved.") }
         func open() async throws -> Bool { try await c.node(.engine, mute).properties["normalized_value"] as? Double == 0 }
         let wasBypassed = try await c.get(.panel, Self.panel + "/bypassed/value") as? Bool ?? bypassed
-        var failure: Error?
+        var failure: Error?, solos: [String] = []
+        for path in Self.solos.compactMap({ controls[$0]?.path }) where try await c.node(.engine, path).properties["normalized_value"] as? Double == 1 { solos.append(path + "/normalized_value") }
         do {
+            for path in solos { try await c.set(.engine, path, 0.0) }
             if wasBypassed { try await c.set(.panel, Self.panel + "/bypassed", false) }
             var ready = false
             for _ in 0..<30 where !ready { ready = try await open(); if !ready { try await Task.sleep(for: .milliseconds(30)) } }
@@ -587,6 +603,7 @@ final class OxModel: ObservableObject {
             if wasBypassed { try await Task.sleep(for: .milliseconds(200)) } // the other channels follow the output
             try await work()
         } catch { failure = error }
+        do { for path in solos { try await c.set(.engine, path, 1.0) } } catch { failure = failure ?? error }
         if wasBypassed { try await c.set(.panel, Self.panel + "/bypassed", true) }
         if let failure { throw failure }
     }
@@ -623,6 +640,12 @@ extension OxModel {
         check("mic 2: panel and effect agree", await until { mics[1] == m && controls["AUX 2/effect_0/mic"]?.index == m })
         let k = (cab + 1) % 22; setCab(k)
         check("cab reaches all four channels", await until { cab == k && ["AUX 1/effect_0/cab", "AUX 2/effect_0/cab", "AUX 3/effect_0/cabinet", "AUX 4/effect_0/cabinet"].allSatisfy { controls[$0]?.index == k } })
+        let solo = Self.solos[0]
+        func soloed() async -> Bool? { guard let c = client, let path = controls[solo]?.path else { return nil }; return try? await c.node(.engine, path).properties["normalized_value"] as? Double == 1 }
+        set([solo], 1); await settle(400)
+        check("solo, on the pedal too", await soloed() == true && isSilent("AUX 2") && isSilent("AUX 1") == (controls["AUX 1/out/mute"]?.isOn == true))
+        set([solo], 0); await settle(400)
+        check("solo off", await soloed() == false && isSilent("AUX 2") == (controls["AUX 2/out/mute"]?.isOn == true))
         let feet = footswitchMode, other = feet == 3 ? 1 : 3
         func pedalMode() async -> Int? { try? await client?.get(.panel, Self.panel + "/right_footswitch_mode/value") as? Int }
         setFootswitchMode(other); await settle(700); let changed = await pedalMode()
@@ -782,10 +805,15 @@ extension OxModel {
         let keep = ProcessInfo.processInfo.environment["OX_KEEP"] != nil
         let others = Set(banks.flatMap(\.presets)), mix = "MASTER/effect_3/mix", first = "Self Test Ñ 1", second = "Self Test 2"
         guard mine(first) == nil, mine(second) == nil else { return check("no preset left from an earlier test", false) }
+        let solo = Self.solos[0]
+        func soloed() async -> Bool? { guard let c = client, let path = controls[solo]?.path else { return nil }; return try? await c.node(.engine, path).properties["normalized_value"] as? Double == 1 }
+        set([solo], 1); await pause(400)
         await saveAs("  " + first + " ")
         guard let p = mine(first) else { return check("save as new (\(notice ?? "-"))", false) }
         check("save as new", currentPreset == p.id && currentPresetName == first && userPreset == p)
         check("still in bypass", bypassed); await pause(1800)
+        check("the solo stays on after saving", await soloed() == true && controls[solo]?.isOn == true)
+        set([solo], 0); await pause(400); check("a solo is not an edit", !edited)
         check("saved means not edited; bypass kept", !edited && bypassed)
         await saveAs(first.lowercased()); check("a taken name is refused", mine(first.lowercased()) == nil && notice != nil); notice = nil
         let level = (controls[mix]?.normalized ?? 0) < 0.5 ? 0.75 : 0.25
@@ -797,6 +825,7 @@ extension OxModel {
         if let other = others.first(where: { !$0.isUser }) { load(other); await pause(2500); check("another preset is active, not edited", currentPreset == other.id && !edited) }
         setBypass(false); await pause(500)
         if let q = mine(second) { load(q); await pause(900) }
+        check("the solo was not saved", await soloed() == false && controls[solo]?.isOn == false)
         check("saved sound comes back, not silent", currentPreset == p.id && abs((controls[mix]?.normalized ?? -1) - level) < 0.002 && cab == newCab && controls["MASTER/out/mute"]?.isOn == false)
         setBypass(true); await pause(400)
         if let q = others.first(where: { !$0.isUser }) { await delete(q); check("a factory preset can't be deleted", notice != nil); notice = nil }

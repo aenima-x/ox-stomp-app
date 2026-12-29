@@ -13,7 +13,7 @@ update. The app changes settings and presets on your pedal: **use it at your own
 
 - Cabinet, microphones, room, speaker, EQ, compressor, delay and reverb, following the pedal's own knobs as they move.
 - A mixing console that stays in view on every page: faders for both microphones, the room and the output, with buttons
-  that light up for each equalizer and effect that is on.
+  that light up for each equalizer and effect that is on. Mute and solo for both microphones and the room.
 - Equalizers you can shape on the graph: drag a point for frequency and gain, scroll over it for Q, and double-click it to
   turn the band on or off.
 - Compressor, delay and reverb as units in a rack.

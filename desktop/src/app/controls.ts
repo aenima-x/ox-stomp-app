@@ -10,6 +10,11 @@ export function readControl(path: string, p: Properties): Control | undefined {
 }
 
 export const isOn = (c: Control | undefined) => (c?.normalized ?? 0) > 0.5
+/** Only the channels in solo are heard, if there is any. The room is two of them. */
+export const soloKeys = ['AUX 1', 'AUX 2', 'AUX 3', 'AUX 4'].map(c => c + '/bus/solo')
+/** Not heard, because it's muted or because others are in solo. */
+export const isSilent = (controls: Record<string, Control>, channel: string) =>
+  isOn(controls[channel + '/out/mute']) || (!isOn(controls[channel + '/bus/solo']) && soloKeys.some(k => isOn(controls[k])))
 export const indexOf = (c: Control | undefined) => !c || c.options.length < 2 ? 0 : Math.round(c.normalized * (c.options.length - 1))
 
 /** The pedal's own text, tidied: some values arrive as raw numbers, such as "0.00800005" or "-5.96e-08". */

@@ -56,11 +56,13 @@ The version is set by hand in the Info.plist inside `build.sh` (both the short v
 
 **OxStomp.** `OxModel` is the single `@MainActor` source of truth. Views only read it and call its methods.
 
-- Controls are keyed `"<channel>/<effect_n or out>/<control>"`, e.g. `"MASTER/effect_3/mix"`, not by pedal path. Linked controls are written together by passing several keys.
+- Controls are keyed `"<channel>/<effect_n, out or bus>/<control>"`, e.g. `"MASTER/effect_3/mix"`, not by pedal path. Of the bus's own controls only `solo` is loaded. Linked controls are written together by passing several keys.
 - Pedal → app: a notification only marks things dirty; `refresh()` then re-reads them in a loop until nothing is dirty. The pedal announces changes to every client **except the one that wrote**, so the app must update its own state after writing.
 - App → pedal: `set` coalesces values in `outbox`, keeping only the latest per control. `editing` stops incoming values from fighting a knob being dragged.
 - `write(…)` wraps preset and rig operations: it waits for pending knob writes, then reloads. `attempt` turns errors into the red `notice` and re-reads the pedal.
 - Bypass works by muting outputs, and the mutes are saved with a preset. `withOutputOpen` therefore leaves bypass briefly while saving; saving any other way produces a preset that loads silent. Loading also un-mutes the output in bypass, which `load` corrects.
+- Solo is the pedal's own (`/buses/<id>/controls/solo`), checked by ear: with a channel's level at zero, its solo silences everything. It's for listening, so it doesn't count as an edit, `withOutputOpen` takes it off while saving, and closing the app takes it off too, because nothing on the pedal shows it. Whether the pedal would save it in a preset wasn't tried; the simulated one does. `isSilent` is what the desk and the studio draw dark: muted, or not in solo while another is.
+- The on/off of each channel in the official iPad app is `out/mute`, the other way round. The mic effects also have a `power`, which that app doesn't touch and this one doesn't show.
 - The compressor has no power control. Its meter switch does that job, as on a real 1176: OFF is off, the other positions are on (`setCompressor`).
 - With the delay's `pan_link` on, the pedal mirrors `pan_a` in `pan_b` and silently ignores writes to `pan_b`. `set` sends those to `pan_a` instead (`mirror(of:)`). With `link` on, the two times move together, keeping their proportion, and only `delay_a` is sent, as the official app only lets A be moved. The pedal doesn't announce such side effects to the client that wrote, so `followers` lists what to read back.
 - With the delay's `rate` at OFF, `depth` can be written but reads "--" and has no effect.

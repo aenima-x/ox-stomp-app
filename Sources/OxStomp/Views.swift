@@ -180,7 +180,7 @@ struct CabPage: View {
     @ObservedObject var model: OxModel
     private func placed(_ i: Int) -> CabinetScene.Mic {
         let p = "AUX \(i + 1)/"
-        return .init(index: model.mics[i], offAxis: model.controls[p + "effect_0/axis"]?.isOn == false, muted: model.controls[p + "out/mute"]?.isOn == true)
+        return .init(index: model.mics[i], offAxis: model.controls[p + "effect_0/axis"]?.isOn == false, muted: model.isSilent("AUX \(i + 1)"))
     }
 
     var body: some View {

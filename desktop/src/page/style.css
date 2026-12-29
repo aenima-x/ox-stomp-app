@@ -103,6 +103,7 @@ canvas { pointer-events: none }
 .portrait.muted { filter: saturate(0) brightness(0.45) }
 .strip-side { align-self: stretch; width: 94px; display: flex; flex-direction: column; align-items: center; justify-content: space-between }
 .caps { display: grid; grid-template-columns: 42px 52px; row-gap: 4px }
+.strip-side .caps .effect-key { grid-column: 2 }
 .master-side { align-self: stretch; width: 104px; display: flex; flex-direction: column; align-items: center; justify-content: space-between }
 .master-side .caps { grid-template-columns: 52px 52px }
 .master-side .logo { filter: drop-shadow(0 0.6px 0 rgb(255 255 255 / 0.35)) }

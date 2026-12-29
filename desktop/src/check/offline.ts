@@ -60,6 +60,7 @@ function policy() {
   for (const p of ['rig_uid_0', 'rig_uid_7', 'rig_E_index', 'bypassed/x', '']) expect(!allowsSet('panel', panel + p), `blocked ${p}`)
   expect(!allowsSet('panel', '/panel/other_state__/bypassed'), 'blocked other panel')
   expect(allowsSet('engine', control) && !allowsSet('panel', control) && !allowsSet('engine', control.replace('normalized_value', 'name')), 'controls')
+  expect(allowsSet('engine', '/devices/d/buses/b/controls/solo/normalized_value') && !allowsSet('mixer', '/mixers/a/buses/b/controls/solo/normalized_value'), 'solo')
   expect(!allowsSet('mixer', '/mixers/a/buses/b/effects/effect_1/controls/meter/normalized_value') && !allowsSet('mixer', control) && !allowsSet('system', control), 'internal mixer is read-only')
   const rig = panel + 'rig_uid_6', slot = panel + 'rig_D_index'
   expect(allowsValue(rig, 'a1'.repeat(16)) && !allowsValue(rig, 'a1'.repeat(16) + '\n') && !allowsValue(rig, 'nope') && !allowsValue(rig, 3), 'rig ids')

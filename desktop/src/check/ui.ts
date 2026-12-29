@@ -53,12 +53,13 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
   await click('Next room mic'); check('room mic, on both channels', ['AUX 3/', 'AUX 4/'].every(p => indexOf(s().controls[p + room]) === (roomWas + 1) % 6))
   await click('Previous room mic')
 
-  for (const [name, keys] of [['Mic 1 off axis', ['AUX 1/effect_0/axis']], ['Mic 2 low cut', ['AUX 2/effect_0/hp']], ['Room damping', ['AUX 3/effect_0/room_damp', 'AUX 4/effect_0/room_damp']], ['Mic 2 mute', ['AUX 2/out/mute']], ['Room mute', ['AUX 3/out/mute', 'AUX 4/out/mute']],
+  for (const [name, keys] of [['Mic 1 off axis', ['AUX 1/effect_0/axis']], ['Mic 2 low cut', ['AUX 2/effect_0/hp']], ['Room damping', ['AUX 3/effect_0/room_damp', 'AUX 4/effect_0/room_damp']], ['Mic 2 mute', ['AUX 2/out/mute']], ['Mic 1 solo', ['AUX 1/bus/solo']], ['Room solo', ['AUX 3/bus/solo', 'AUX 4/bus/solo']], ['Room mute', ['AUX 3/out/mute', 'AUX 4/out/mute']],
     ['Room equalizer', ['AUX 3/effect_1/master_enable', 'AUX 4/effect_1/master_enable']], ['Delay', ['MASTER/effect_2/power']], ['Reverb', ['MASTER/effect_3/power']]] as const) {
     const was = keys.map(k => isOn(s().controls[k]))
     await click(name)
     const turned = keys.every(k => isOn(s().controls[k]) === !was[0])
     if (name === 'Mic 2 mute') await picture('muted')
+    if (name === 'Room solo') { await picture('solo'); check('the others go dark', await run<number>(`document.querySelectorAll('.portrait.muted').length`) === 2) }
     await click(name)
     check(`${name}, on and off`, turned && keys.every((k, i) => isOn(s().controls[k]) === was[i]))
   }

@@ -1,7 +1,7 @@
-import { indexOf, isOn, storedName, userBank, type Control, type Preset } from '../app/controls.ts'
+import { indexOf, isOn, isSilent, soloKeys, storedName, userBank, type Control, type Preset } from '../app/controls.ts'
 import { outputMute, panA, panB, panLink, sleep, timeA, timeB, timeLink, type Model } from '../app/model.ts'
 
-const panel = '/panel/emperor_state', mix = 'MASTER/effect_3/mix', rate = 'MASTER/effect_2/rate', depth = 'MASTER/effect_2/depth'
+const panel = '/panel/emperor_state', solo1 = soloKeys[0]!, mix = 'MASTER/effect_3/mix', rate = 'MASTER/effect_2/rate', depth = 'MASTER/effect_2/depth'
 export const parts = ['controls', 'delay', 'depth', 'presets', 'rigs'] as const
 export type Part = typeof parts[number]
 
@@ -12,7 +12,7 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
   const s = () => model.state, control = (key: string): Control | undefined => s().controls[key], at = (key: string) => control(key)?.normalized ?? -1
   const near = (a: number, b: number, by = 1e-4) => Math.abs(a - b) < by
   const all = () => s().banks.flatMap(b => b.presets), muted = () => isOn(control(outputMute))
-  const until = async (good: () => boolean) => { for (let i = 0; i < 40; i++) { if (good()) { await sleep(250); return good() } await sleep(50) } return false }
+  const until = async (good: () => boolean, tries = 40) => { for (let i = 0; i < tries; i++) { if (good()) { await sleep(250); return good() } await sleep(50) } return false }
   /** Judging by the pedal itself, not by the app's copy. */
   const pedal = async (key: string) => {
     const path = control(key)?.path, p = path ? await model.client?.node('engine', path).then(n => n.properties, () => undefined) : undefined
@@ -50,6 +50,10 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     model.setCompressor(!power); await sleep(500)
     check(`compressor ${power ? 'off' : 'on'}`, model.compressorOn !== power && await agree('MASTER/effect_1/meter'))
     check('changes are noticed', s().edited)
+    model.set([solo1], 1); await sleep(400)
+    check('solo, on the pedal too', isOn(control(solo1)) && (await pedal(solo1)).value === 1 && isSilent(s().controls, 'AUX 2') && isSilent(s().controls, 'AUX 1') === isOn(control('AUX 1/out/mute')))
+    model.set([solo1], 0); await sleep(400)
+    check('solo off', (await pedal(solo1)).value === 0 && isSilent(s().controls, 'AUX 2') === isOn(control('AUX 2/out/mute')))
     const active = s().currentPreset, feet = s().footswitchMode, other = feet === 3 ? 1 : 3
     model.setFootswitchMode(other); await sleep(700)
     const changed = await panelValue('right_footswitch_mode')
@@ -116,12 +120,16 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     const others = all(), first = 'Self Test Ñ 1', second = 'Self Test 2', factory = others.find(p => !p.isUser && !s().rigKnob.some(k => k.id === p.id))
     if (mine(first) || mine(second) || !factory) return check('no preset left from an earlier test', false)
     model.setBypass(true); await sleep(400)
+    model.set([solo1], 1); await sleep(400)
     await model.saveAs(`  ${first} `)
     const p = mine(first)
     if (!p) return check(`save as new (${s().notice || '-'})`, false)
     check('save as new', s().currentPreset === p.id && s().currentPresetName === first && model.userPreset?.id === p.id)
     check('its name carries the cabinet and mics', p.rawName === storedName(first, s().cab, s().mics))
     await sleep(1800)
+    check('the solo stays on after saving', isOn(control(solo1)) && (await pedal(solo1)).value === 1)
+    model.set([solo1], 0); await sleep(400)
+    check('a solo is not an edit', !s().edited)
     check('saved means not edited; bypass kept', !s().edited && s().bypassed && await panelValue('bypassed') === true)
     await model.saveAs(first.toLowerCase()); check('a taken name is refused', !mine(first.toLowerCase()) && s().notice !== ''); model.dismissNotice()
     const level = at(mix) < 0.5 ? 0.75 : 0.25
@@ -134,6 +142,7 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     await model.load(factory.id); await sleep(2500); check('another preset is active, not edited', s().currentPreset === factory.id && !s().edited)
     model.setBypass(false); await sleep(500)
     await model.load(p.id); await sleep(900)
+    check('the solo was not saved', !isOn(control(solo1)) && (await pedal(solo1)).value === 0)
     check('saved sound comes back, not silent', s().currentPreset === p.id && near(at(mix), level, 0.002) && s().cab === cab && !muted() && (await pedal(outputMute)).value === 0)
     model.setBypass(true); await sleep(400)
     await model.delete(factory.id); check("a factory preset can't be deleted", s().notice !== ''); model.dismissNotice()
@@ -159,7 +168,10 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     // The pedal announces changes to every client but the one that wrote, so the announcement is played here.
     await model.client?.set('panel', panel + '/rig_uid_1', knob[0]!.id)
     model.announced(4715, panel + '/rig_uid_1')
-    check('changes made elsewhere show up', await until(() => ids()[0] === knob[0]!.id))
+    // The refusal above made the app read every control again, which goes first.
+    const asked = performance.now(); let took = 0
+    const seen = await until(() => { const yes = ids()[0] === knob[0]!.id; if (yes) took ||= performance.now() - asked; return yes }, 80)
+    check(`changes made elsewhere show up (${(took / 1000).toFixed(2)} s)`, seen)
     // Rigs A to D first: the pedal only looks at them again when a position changes.
     slots.forEach((n, i) => model.setRigSlot(i, n)); await sleep(500)
     for (const [i, p] of knob.entries()) await model.assign(p.id, i)
