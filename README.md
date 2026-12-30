@@ -18,6 +18,7 @@ update. The app changes settings and presets on your pedal: **use it at your own
   turn the band on or off.
 - Compressor, delay and reverb as units in a rack.
 - Loads presets, and saves, renames and deletes your own. Factory presets can't be changed.
+- Starts new presets from a neutral sound.
 - Exports the sound you have to a file, and imports the ones other people send you.
 - Assigns presets to the six positions of the RIG knob and to rigs A to D.
 - Sets the footswitch mode.
@@ -86,6 +87,9 @@ npm run package   # the installers, in desktop/dist
 - **Typing a value:** click the number under a knob or a fader, type and press Return; Escape cancels. It takes what the
   app shows, such as `-6`, `420 ms`, `3.5k`, `30 L` or `OFF`. Out of range, it goes to the nearest end.
   The delay's longest time depends on its mode: 3 s, or 125 ms in Chorus and 45 ms in Flanger, where the feedback is in %.
+- **New preset:** “New Preset” is in the ••• menu next to Save As, and in the File menu on a Mac (Ctrl+N, or ⌘N). It puts
+  the faders at 0 dB, centres the pans, and leaves the equalizers and effects flat and off. The cabinet, the microphones
+  and the speaker stay as they are. Nothing is stored until you use Save As. The output is muted while it's written.
 - **Preset files:** “Export to File…” and “Import from File…” are in the ••• menu next to Save As, and in the File menu on a
   Mac. A `.oxstomp` file has the sound you have at that moment, saved or not, and works on the three systems. Importing
   one doesn't touch your presets: listen to it, and use Save As to keep it. The output is muted while it's written.

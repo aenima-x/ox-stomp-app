@@ -4,7 +4,7 @@ import { Lamp } from './parts.tsx'
 import { call, look, pedal, show } from './store.ts'
 
 /** The question asked before anything is written. */
-export type Prompt = { kind: 'saveAs' } | { kind: 'rename' | 'replace' | 'delete', preset: Preset } | { kind: 'assign', preset: Preset, position: number } | { kind: 'mode', mode: number, title: string } | { kind: 'import' }
+export type Prompt = { kind: 'saveAs' } | { kind: 'rename' | 'replace' | 'delete', preset: Preset } | { kind: 'assign', preset: Preset, position: number } | { kind: 'mode', mode: number, title: string } | { kind: 'import' | 'new' }
 
 const ask = (prompt: Prompt) => show({ prompt, menu: undefined })
 const mac = navigator.platform.startsWith('Mac'), shortcut = mac ? '⌘' : 'Ctrl+'
@@ -27,12 +27,15 @@ export function askMode(mode: number, title: string) {
 /** It asks first if the file would replace changes that aren't saved. */
 function askImport() { if (pedal!.edited) ask({ kind: 'import' }); else { show({ menu: undefined }); window.ox.file('import') } }
 
-/** Ctrl+S and Ctrl+Shift+S, or with Command on a Mac. */
+function askNew() { if (pedal!.edited) ask({ kind: 'new' }); else { show({ menu: undefined }); call('newPreset') } }
+
+/** Ctrl+N, Ctrl+S and Ctrl+Shift+S, or with Command on a Mac. */
 addEventListener('keydown', e => {
-  if (e.key.toLowerCase() !== 's' || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return
+  const key = e.key.toLowerCase()
+  if (!(key === 's' || (key === 'n' && !e.shiftKey)) || e.altKey || !(mac ? e.metaKey : e.ctrlKey)) return
   e.preventDefault()
   if (e.repeat || pedal?.status !== 'connected' || pedal.saving || look.prompt) return
-  if (e.shiftKey) ask({ kind: 'saveAs' }); else askSave()
+  if (key === 'n') askNew(); else if (e.shiftKey) ask({ kind: 'saveAs' }); else askSave()
 })
 
 /** Save, Save As… and a menu for the active preset, next to its name. */
@@ -72,6 +75,7 @@ export function PresetMenu({ menu: { preset, x, y, left, files } }: { menu: Open
   return <div class="menu-back" onPointerDown={e => { if (e.target === e.currentTarget) close() }} onContextMenu={e => { e.preventDefault(); if (e.target === e.currentTarget) close() }}>
     <div class="menu" role="menu" aria-label={preset?.title ?? 'Preset'} tabIndex={-1} ref={ref} onKeyDown={move}>
       {files && <>
+        <button role="menuitem" title={`Start from a neutral sound (${shortcut}N)`} onClick={askNew}><i />New Preset</button>
         <button role="menuitem" onClick={askImport}><i />Import from File…</button>
         <button role="menuitem" onClick={() => { close(); window.ox.file('export') }}><i />Export to File…</button>
       </>}
@@ -96,6 +100,7 @@ function wording(p: Prompt): { title: string, detail: string, verb: string } {
     case 'replace': return { title: `Replace “${p.preset.title}”?`, detail: "The saved sound is replaced by the current one. This can't be undone." + blip, verb: 'Replace' }
     case 'delete': return { title: `Delete “${p.preset.title}”?`, detail: "It's erased from the pedal. This can't be undone.", verb: 'Delete' }
     case 'assign': return { title: `Assign “${p.preset.title}” to position ${p.position + 1}?`, detail: "The pedal may load it at once, and the changes you haven't saved would be lost.", verb: 'Assign' }
+    case 'new': return { title: 'Start a new preset?', detail: "A neutral sound replaces the current one, and the changes you haven't saved would be lost.", verb: 'Start' }
     case 'import': return { title: 'Import a preset?', detail: "The sound in the file replaces the current one, and the changes you haven't saved would be lost.", verb: 'Choose File…' }
     case 'mode': return { title: `Change the footswitches to ${p.title}?`, detail: "The pedal may load the rig it is on, and the changes you haven't saved would be lost.", verb: 'Change' }
   }
@@ -117,6 +122,7 @@ export function PromptSheet({ prompt }: { prompt: Prompt }) {
       case 'delete': return call('delete', prompt.preset.id)
       case 'assign': return call('assign', prompt.preset.id, prompt.position)
       case 'mode': return call('setFootswitchMode', prompt.mode)
+      case 'new': return call('newPreset')
       case 'import': return window.ox.file('import')
     }
   }

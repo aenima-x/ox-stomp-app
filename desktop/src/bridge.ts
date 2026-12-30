@@ -7,7 +7,7 @@ type Kind = 'keys' | 'number' | 'text' | 'flag'
 export const actions = {
   set: ['keys', 'number'], choose: ['keys', 'number'], setEditing: ['keys', 'flag'], setCompressor: ['flag'], setBypass: ['flag'], setMute: ['keys', 'flag'], setSolo: ['keys', 'flag'],
   setCab: ['number'], setMic: ['number', 'number'], setRigSlot: ['number', 'number'], setFootswitchMode: ['number'], dismissNotice: [],
-  load: ['text'], saveAs: ['text'], replace: ['text'], rename: ['text', 'text'], delete: ['text'], assign: ['text', 'number'],
+  newPreset: [], load: ['text'], saveAs: ['text'], replace: ['text'], rename: ['text', 'text'], delete: ['text'], assign: ['text', 'number'],
 } as const satisfies Record<string, readonly Kind[]>
 export type Action = keyof typeof actions
 

@@ -10,6 +10,7 @@ struct SaveBar: View {
             }
             key("Save As…", lit: model.edited && model.userPreset == nil) { model.askSaveAs() }.help("Save the current sound as a new preset (⇧⌘S)")
             Menu {
+                Button("New Preset") { model.askNew() }
                 Button("Import from File…") { model.askImport() }
                 Button("Export to File…") { PresetFile.export(model) }
                 if let p = model.activePreset { Divider(); PresetActions(model: model, preset: p) }
@@ -58,6 +59,7 @@ struct PromptSheet: View {
         case .rename: return "Rename Preset"
         case .replace(let p): return "Replace “\(p.title)”?"
         case .delete(let p): return "Delete “\(p.title)”?"
+        case .new: return "Start a new preset?"
         case .importFile: return "Import a preset?"
         case .assign(let p, let i): return "Assign “\(p.title)” to position \(i + 1)?"
         }
@@ -69,12 +71,13 @@ struct PromptSheet: View {
         case .rename: return "Its sound stays the same."
         case .replace: return "The saved sound is replaced by the current one. This can't be undone." + blip
         case .delete: return "It's erased from the pedal. This can't be undone."
+        case .new: return "A neutral sound replaces the current one, and the changes you haven't saved would be lost."
         case .importFile: return "The sound in the file replaces the current one, and the changes you haven't saved would be lost."
         case .assign: return "The pedal may load it at once, and the changes you haven't saved would be lost."
         }
     }
     private var named: Bool { switch prompt { case .saveAs, .rename: return true; default: return false } }
-    private var verb: String { switch prompt { case .saveAs: return "Save"; case .rename: return "Rename"; case .replace: return "Replace"; case .delete: return "Delete"; case .assign: return "Assign"; case .importFile: return "Choose File…" } }
+    private var verb: String { switch prompt { case .saveAs: return "Save"; case .rename: return "Rename"; case .replace: return "Replace"; case .delete: return "Delete"; case .assign: return "Assign"; case .importFile: return "Choose File…"; case .new: return "Start" } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -111,6 +114,7 @@ struct PromptSheet: View {
             case .delete(let p): await model.delete(p)
             case .assign(let p, let i): await model.assign(p, to: i)
             case .importFile: PresetFile.open(model)
+            case .new: await model.newPreset()
             }
         }
     }

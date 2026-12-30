@@ -32,8 +32,8 @@ function Header() {
     <div class="title-row">
       {!look.showsPresets && <PresetToggle />}
       <div class="title">
-        <h1>{p.currentPresetName || 'No Preset'}</h1>
-        <p><Lamp on size={6} /> {p.imported ? `“${p.imported}” imported, not saved yet` : `OX Stomp connected · firmware ${p.firmware}`}</p>
+        <h1>{p.isNew ? p.imported : p.currentPresetName || 'No Preset'}</h1>
+        <p><Lamp on size={6} /> {p.isNew ? 'Not saved yet' : p.imported ? `“${p.imported}” imported, not saved yet` : `OX Stomp connected · firmware ${p.firmware}`}</p>
       </div>
       <SaveBar />
     </div>

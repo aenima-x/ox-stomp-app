@@ -16,6 +16,9 @@ struct OxStompApp: App {
             CommandGroup(replacing: .sidebar) {
                 Button(model.showsPresets ? "Hide Presets" : "Show Presets") { PresetToggle.toggle(model) }.keyboardShortcut("s", modifiers: [.control, .command])
             }
+            CommandGroup(replacing: .newItem) {
+                Button("New Preset") { model.askNew() }.keyboardShortcut("n").disabled(!ready)
+            }
             CommandGroup(replacing: .importExport) {
                 Button("Import from File…") { model.askImport() }.disabled(!ready)
                 Button("Export to File…") { PresetFile.export(model) }.disabled(!ready)
@@ -228,6 +231,13 @@ extension Delegate {
         model.set(["AUX 1/out/gain"], 0.2); model.setCab((cab0 + 1) % 22); await model.importPreset(text)
         print("preset files: \(files.count) checked \(files.wrong.prefix(4)), \(text.split(separator: "\n").count) lines, imported “\(model.imported)”; \(files.wrong.isEmpty && !model.imported.isEmpty && model.edited && model.notice == nil && model.cab == cab0 && model.controls["AUX 1/out/gain"]?.normalized == gain0 ? "right" : "WRONG")")
         picture("imported")
+        // A new preset, from the question it asks over changes.
+        model.askNew(); try? await Task.sleep(for: .milliseconds(700)); let asks = model.prompt == .new; picture("new question")
+        model.prompt = nil; try? await Task.sleep(for: .milliseconds(700)); let cab1 = model.cab; await model.newPreset(); try? await Task.sleep(for: .milliseconds(200)); picture("new")
+        let level = model.controls["AUX 1/out/gain"]?.normalized ?? -1, flat = NewPreset.sound().allSatisfy { model.controls[$0.key]?.normalized == $0.value }
+        model.askSaveAs(); let draft = model.draftName; model.prompt = nil; try? await Task.sleep(for: .milliseconds(700))
+        print("new preset: asks \(asks), \(Typed.reading("AUX 1/out/gain", level) ?? 99) dB, suggests “\(draft)”; \(asks && flat && abs(Typed.reading("AUX 1/out/gain", level) ?? 99) < 0.01 && model.isNew && model.edited && model.userPreset == nil && model.cab == cab1 && draft == NewPreset.name && model.notice == nil ? "right" : "WRONG")")
+        await model.importPreset(text)
         // The system's dialogs open, also right after the question, and cancelling them changes nothing.
         model.askImport(); try? await Task.sleep(for: .milliseconds(700)); let asked = model.prompt == .importFile
         model.prompt = nil; PresetFile.open(model); try? await Task.sleep(for: .milliseconds(1500))

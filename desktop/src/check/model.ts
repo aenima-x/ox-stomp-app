@@ -3,6 +3,8 @@ import { cleanName, freeName, isMuted, knobBank, makePreset, nameProblem, number
 import { Model, sleep, timeA, timeB, timeLink } from '../app/model.ts'
 import { parts, selfTest } from './selftest.ts'
 import { SimulatedPedal } from './simulated.ts'
+import { agrees } from '../app/file.ts'
+import { newSound } from '../app/new.ts'
 
 const bad: string[] = []
 let count = 0
@@ -116,10 +118,20 @@ async function files() {
   same([opened, model.state.notice, model.state.edited, model.state.imported, model.state.currentPreset, model.state.solo], [false, '', true, name, other, []], 'imported in silence, as changes that are not saved')
   same(Object.entries(was.controls).filter(([k, v]) => model.state.controls[k]!.normalized !== v).map(([k]) => k), [], 'and the window shows it')
   same(JSON.stringify([...pedal.stored].map(([id, p]) => [id, p.name, [...p.sound.controls]])) === stored, true, 'no preset was touched')
+  const kept = sound().controls, stay = [pedal.sound.cab, ...pedal.sound.mics]
+  model.setSolo(['AUX 2'], true); await wait(); await model.newPreset(); await wait()
+  const neutral = newSound(model.state.controls), at = sound().controls
+  same(Object.entries(at).filter(([k, v]) => k in neutral ? !agrees(model.state.controls[k]!, neutral[k]!) || model.state.controls[k]!.normalized !== v : v !== kept[k]).map(([k]) => k), [], 'a new preset is neutral, and the rest stays')
+  same([[pedal.sound.cab, ...pedal.sound.mics], model.state.imported, model.state.isNew, model.state.edited, model.state.solo, model.state.notice, model.userPreset, pedal.value('MASTER/out/mute')], [stay, 'New Preset', true, true, [], '', undefined, 0], 'a new preset is not saved')
+  same(JSON.stringify([...pedal.stored].map(([id, p]) => [id, p.name, [...p.sound.controls]])) === stored, true, 'and no preset was touched')
+  await model.importPreset(file.text); await wait(); same([sound(), model.state.isNew, model.state.imported], [was, false, name], 'a file over a new preset')
   await model.saveAs('From a File'); await wait(); same([model.state.currentPresetName, model.state.imported, model.state.edited, model.state.notice], ['From a File', '', false, ''], 'and saved')
   model.setBypass(true); await wait(); await model.importPreset(file.text); await wait()
   same([model.state.bypassed, pedal.value('MASTER/out/mute'), model.state.edited], [true, 1, true], 'imported in bypass, it stays muted')
   await model.load(other); await wait(); same([model.state.imported, model.state.edited], ['', false], 'loading a preset forgets the file')
+  await model.newPreset(); await wait(); same([model.state.isNew, model.state.bypassed, pedal.value('MASTER/out/mute')], [true, true, 1], 'new in bypass, it stays muted')
+  await model.load(other); await wait(); same([model.state.isNew, model.state.edited, JSON.stringify(sound().controls['AUX 1/out/gain'])], [false, false, JSON.stringify(pedal.stored.get(other)!.sound.controls.get('AUX 1/out/gain'))], 'loading the same preset leaves the new one')
+  await model.newPreset(); await wait(); await model.saveAs('Brand New'); await wait(); same([model.state.isNew, model.state.currentPresetName, model.state.edited, model.userPreset?.title], [false, 'Brand New', false, 'Brand New'], 'a new preset, saved'); await model.load(other); await wait()
   model.setBypass(false); await wait()
   const before = JSON.stringify(sound()), log = pedal.log.length
   await model.importPreset(file.text.replace(/"cabinet": \d+/, '"cabinet": 99')); await wait()

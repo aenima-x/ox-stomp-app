@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { indexOf, isMuted, isOn, muteKeys, soloChannels, storedName, userBank, type Control, type Preset } from '../app/controls.ts'
 import { scaleKey, typed as positionOf } from '../app/typed.ts'
 import { outputMute, panA, panB, panLink, sleep, timeA, timeB, timeLink, type Model } from '../app/model.ts'
+import { agrees } from '../app/file.ts'
+import { newSound } from '../app/new.ts'
 
 const panel = '/panel/emperor_state', mix = 'MASTER/effect_3/mix', rate = 'MASTER/effect_2/rate', depth = 'MASTER/effect_2/depth'
 export const parts = ['controls', 'delay', 'depth', 'typed', 'presets', 'files', 'rigs'] as const
@@ -197,6 +199,13 @@ export async function selfTest(model: Model, chosen: readonly Part[], say: (line
     check(`imported in ${took.toFixed(1)} s: the same ${count} values ${wrong.slice(0, 5)}`, !wrong.length && `${s().cab},${s().mics}` === names)
     check("as changes that aren't saved, still in bypass", s().edited && s().imported !== '' && s().currentPreset === other.id && s().bypassed && muted() && (await pedal(outputMute)).value === 1)
     check('the window shows it', Object.keys(now).every(k => near(at(k), now[k]!)))
+    // A new preset: the neutral sound, with the rest as it was.
+    await model.newPreset(); await sleep(600)
+    const fresh = await everything(), neutral = newSound(s().controls), off = Object.keys(neutral).filter(k => !agrees({ ...control(k)!, normalized: fresh[k]! }, neutral[k]!)), moved = Object.keys(now).filter(k => !(k in neutral) && !near(fresh[k]!, now[k]!))
+    check(`new preset: ${Object.keys(neutral).length} neutral values ${off.slice(0, 5)}, the rest untouched ${moved.slice(0, 5)}`, !off.length && !moved.length && `${s().cab},${s().mics}` === names)
+    const reads: string[] = []; for (const k of ['AUX 1/out/gain', 'MASTER/out/gain', 'MASTER/effect_0/mf_gain', 'MASTER/effect_3/bass', 'MASTER/effect_1/meter', 'MASTER/effect_2/power', 'MASTER/effect_3/power'].filter(k => k in neutral)) reads.push((await pedal(k)).text)
+    check(`it reads ${reads}`, reads.every(t => /dB/.test(t) ? parseFloat(t) === 0 : !/^(on|gr|[+])/i.test(t)))
+    check('not saved, still in bypass', s().edited && s().isNew && !model.userPreset && s().currentPreset === other.id && s().bypassed && (await pedal(outputMute)).value === 1)
   }
 
   /** Assigns other presets to every position and every footswitch rig, then puts them back. */

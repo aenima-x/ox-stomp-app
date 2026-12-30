@@ -3,6 +3,7 @@ import { OxError } from '../kit/errors.ts'
 import { isRecord } from '../kit/message.ts'
 import { presets as presetRoot } from '../kit/policy.ts'
 import { agrees, inFile, inOrder, readFile, writeFile, type Sound } from './file.ts'
+import { newName, newSound } from './new.ts'
 import { activeUserPreset, assignLosesEdits, codesOf, cleanName, indexOf, isOn, isTaken, isMuted, knobBank, makePreset, muteKeys, muteOf, numberOf, readControl, soloChannels, storedName, tidyName, userBank, type Bank, type Control, type Preset } from './controls.ts'
 
 export interface State {
@@ -29,6 +30,8 @@ export interface State {
   saving: boolean
   /** The name in the file the current sound came from, until it's saved or another preset is loaded. */
   imported: string
+  /** It came from New Preset instead of a file. */
+  isNew: boolean
   /** The only channels heard, if there are any. The pedal's own solo can't do it, so the app mutes the others. */
   solo: string[]
   /** The channels the user had muted, while there is a solo. */
@@ -38,7 +41,7 @@ export interface State {
 
 const start: State = {
   status: 'searching', problem: '', controls: {}, bypassed: true, cab: 0, mics: [0, 0], banks: [], currentPreset: '', currentPresetName: '', firmware: '',
-  footswitchMode: 0, rigSlots: [], rigKnob: [], rigPosition: 0, edited: false, saving: false, imported: '', solo: [], ownMutes: [], notice: '',
+  footswitchMode: 0, rigSlots: [], rigKnob: [], rigPosition: 0, edited: false, saving: false, imported: '', isNew: false, solo: [], ownMutes: [], notice: '',
 }
 
 const panel = '/panel/emperor_state', presetFolder = presetRoot + '/presets', delay = 'MASTER/effect_2/'
@@ -323,7 +326,7 @@ export class Model {
 
   private async refreshPreset(c: OxClient): Promise<void> {
     const p = (await c.node('engine', '/devices/' + this.device)).properties, uid = text(p.preset_uid)
-    if (uid !== this.state.currentPreset) { this.settled(); this.update({ imported: '' }) }
+    if (uid !== this.state.currentPreset) { this.settled(); this.update({ imported: '', isNew: false }) }
     // After renaming, the pedal keeps the old name here until the preset is loaded again.
     this.update({ currentPreset: uid, currentPresetName: this.known.get(uid)?.title ?? cleanName(text(p.preset_name)) })
   }
@@ -475,7 +478,7 @@ export class Model {
       await this.endSolo(c)
       const keepBypass = this.state.bypassed
       await c.loadPreset(id, this.device)
-      this.update({ imported: '' })
+      this.update({ imported: '', isNew: false })
       if (!keepBypass) return
       // Loading un-mutes the output even in bypass, and re-sending "true" is ignored, so switch it off and on again.
       await sleep(150)
@@ -575,16 +578,31 @@ export class Model {
   async importPreset(text: string): Promise<void> {
     let file: ReturnType<typeof readFile>
     try { file = readFile(text, this.state.controls) } catch (e) { return this.tell(messageOf(e)) }
+    const left = await this.bring(async () => file)
+    if (left === undefined) return
+    this.update({ imported: file.name, isNew: false })
+    if (left || file.skipped) this.tell(`“${file.name}” was imported, but ${left || file.skipped} of its settings ${left ? "didn't stay on the pedal" : "don't match this pedal's, and were left alone"}. It may sound different.`)
+  }
+
+  /** Puts a neutral sound on the pedal, to start a preset from: also changes that aren't saved. The cabinet and the microphones stay. */
+  async newPreset(): Promise<void> {
+    const left = await this.bring(async c => { await this.refreshPanel(c); return { name: newName, cab: this.state.cab, mics: this.state.mics, controls: newSound(this.state.controls) } })
+    if (left === undefined) return
+    this.update({ imported: newName, isNew: true })
+    if (left) this.tell(`The new preset is ready, but ${left} of its settings didn't stay on the pedal. Check it before saving.`)
+  }
+
+  /** Gives how many settings the pedal didn't take, or undefined if it failed. */
+  private async bring(sound: (c: OxClient) => Promise<Sound>): Promise<number | undefined> {
     let begun = false, left: number | undefined
     await this.write(false, async c => {
+      const all = await sound(c)
       await this.endSolo(c)
       begun = true
-      left = await this.putSound(c, file)
+      left = await this.putSound(c, all)
     })
     if (begun) this.update({ edited: true }) // even if it stopped halfway
-    if (left === undefined) return
-    this.update({ imported: file.name })
-    if (left || file.skipped) this.tell(`“${file.name}” was imported, but ${left || file.skipped} of its settings ${left ? "didn't stay on the pedal" : "don't match this pedal's, and were left alone"}. It may sound different.`)
+    return left
   }
 
   /** Writes it with the output muted, because halfway it's neither one sound nor the other. Gives how many controls the pedal didn't take. */
@@ -638,7 +656,7 @@ export class Model {
     await this.attempt(async () => { await this.loadPresets(c); await this.refreshPreset(c); await this.refreshPanel(c) })
     this.settled()
     this.update({ saving: false, edited: !(done && marksSaved) && this.state.currentPreset === currentPreset && edited })
-    if (done && marksSaved) this.update({ imported: '' })
+    if (done && marksSaved) this.update({ imported: '', isNew: false })
     if (this.state.solo.length) this.readChanges(muteKeys)
   }
 

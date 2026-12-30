@@ -51,10 +51,10 @@ export const knobBank = 'RIG Knob', userBank = 'Your Presets'
 
 export const makePreset = (id: string, rawName: string, isUser = false): Preset => ({ id, title: cleanName(rawName), rawName, isUser })
 
-/** The active preset, if it is one the user can replace, rename or delete. */
-export const activeUserPreset = (s: { banks: Bank[], currentPreset: string }) => s.banks.find(b => b.id === userBank)?.presets.find(p => p.id === s.currentPreset)
+/** The active preset, if it is one the user can replace, rename or delete. A new one that isn't saved yet has nothing to do with it. */
+export const activeUserPreset = (s: { banks: Bank[], currentPreset: string, isNew: boolean }) => s.isNew ? undefined : s.banks.find(b => b.id === userBank)?.presets.find(p => p.id === s.currentPreset)
 /** The active preset, the user's or not. */
-export const activePreset = (s: { banks: Bank[], currentPreset: string }) => s.banks.flatMap(b => b.presets).find(p => p.id && p.id === s.currentPreset)
+export const activePreset = (s: { banks: Bank[], currentPreset: string, isNew: boolean }) => s.isNew ? undefined : s.banks.flatMap(b => b.presets).find(p => p.id && p.id === s.currentPreset)
 /** Whether assigning could load a preset over unsaved changes. In the A / B modes the pedal may reload whichever rig is on, so any position counts. */
 export const assignLosesEdits = (s: { edited: boolean, rigPosition: number, footswitchMode: number }, position: number) => s.edited && (position === s.rigPosition || s.footswitchMode > 1)
 

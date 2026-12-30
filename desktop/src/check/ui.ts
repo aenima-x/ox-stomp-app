@@ -7,6 +7,8 @@ import { freeName, indexOf, isOn, muteKeys, userBank } from '../app/controls.ts'
 import { bandNames, bands, freqAt, freqPosition, gainAt, gainPosition, graph, type Band } from '../app/eq.ts'
 import { readingAt, scaleKey } from '../app/typed.ts'
 import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '../app/model.ts'
+import { agrees } from '../app/file.ts'
+import { newSound } from '../app/new.ts'
 
 /** Uses the page as a person would, with mouse events, and compares with the model. Controls are found by their accessible name. */
 export async function checkPage(window: BrowserWindow, model: Model, folder: string, part?: string): Promise<boolean> {
@@ -267,6 +269,15 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     await press('Choose File…', 'dialog'); await sleep(200); await saved()
     check('imported', at(gain) === level && s().edited && s().imported === title && !s().notice && /imported, not saved yet/.test(await run<string>(`document.querySelector('.title p').textContent`))); await picture('imported')
     await press('Save As…'); check('its name is the one suggested', await run<string>(`document.querySelector('dialog input').value`) === freeName(s().banks, title)); await key('Escape')
+    // A new preset, asked for over changes, and kept with Save As.
+    const cab = s().cab; await click('Preset actions'); await picture('menu-new'); await press('New Preset', '.menu'); check('a new preset over changes asks first', await question() === 'Start a new preset?' && s().imported === title); await picture('new-question')
+    await press('Start', 'dialog'); await sleep(200); await saved()
+    const neutral = newSound(s().controls), header = () => run<string>(`document.querySelector('.title').innerText.replace(/\\s+/g, ' ')`), texts = () => run<string>(`[...document.querySelectorAll('.save-bar .save')].map(b => b.textContent).join()`)
+    check(`new preset, ${Object.keys(neutral).length} values`, Object.keys(neutral).length === 260 && Object.keys(neutral).every(k => agrees(s().controls[k]!, neutral[k]!)) && s().cab === cab && s().isNew && s().edited && !s().notice)
+    check('the header says so', await header() === 'New Preset Not saved yet' && !/^Save,/.test(await texts())); await picture('new')
+    await click('Preset actions'); check('its menu has nothing about the last preset', await run<boolean>(`document.querySelectorAll('.menu button').length === 3`)); await key('Escape')
+    await key('S', [command]); check('saving it asks for a name', await question() === 'Save as New Preset' && await run<string>(`document.querySelector('dialog input').value`) === freeName(s().banks, 'New Preset')); await key('Escape')
+    await key('N', [command]); check('the shortcut of New Preset', await question() === 'Start a new preset?'); await key('Return'); check('Return alone doesn’t start it', await question() === null && s().isNew)
     rmSync(folder, { recursive: true })
     const factory = s().banks.at(-1)!.presets.find(p => !p.isUser)!
     await menuOf(factory.title); check('a factory preset can only be assigned', await run<boolean>(`!!document.querySelector('.menu') && ![...document.querySelectorAll('.menu button')].some(e => /Rename|Delete/.test(e.textContent))`)); await key('Escape')

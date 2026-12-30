@@ -11,6 +11,7 @@ import { OxError } from '../kit/errors.ts'
 import { ProtoReader, ProtoWriter, expandMulti } from '../kit/message.ts'
 import { Service, allowsPost, allowsSet, allowsValue, isSafePresetName, presets } from '../kit/policy.ts'
 import { FakePedal } from './fakepedal.ts'
+import { newSound } from '../app/new.ts'
 
 let count = 0
 const bad: string[] = []
@@ -241,6 +242,11 @@ function presetFiles() {
   const got = read(data.written); same(typeof got === 'object' && [got.name, got.cab, got.mics, got.controls['MASTER/effect_2/mode']], ['Ñandú - "2"', 14, [2, 5], 0.75], 'and read back')
   same([agrees(control(5, 0.75), 0.7501), agrees(control(5, 0.75), 0.5), agrees(control(0, 0.5), 0.50005), agrees(control(0, 0.5), 0.501)], [true, false, true, false], 'where a control stands')
   same(inOrder(['a/link', 'a/time', 'a/mode', 'a/pan_link', 'a/sync']), { links: ['a/link', 'a/pan_link'], rest: ['a/mode', 'a/sync', 'a/time'] }, 'the order of writing')
+  const neutral = (data as unknown as { neutral: Record<string, number> }).neutral, everything = Object.fromEntries(Object.keys(neutral).map(k => [k, 1]))
+  same(newSound(everything), neutral, 'a new preset'); same(Object.keys(newSound(here)).sort(), ['AUX 1/out/gain', 'AUX 1/out/pan', 'MASTER/effect_2/mix', 'MASTER/effect_2/mode'], 'a new preset only has what the pedal has')
+  const reads = Object.entries({ 'AUX 1/out/gain': 0, 'MASTER/out/gain': 0, 'AUX 3/effect_0/room_balance': 0, 'AUX 2/out/pan': 0, 'MASTER/effect_0/lf_freq': 120, 'MASTER/effect_0/lmf_freq': 400, 'MASTER/effect_0/mf_freq': 1000, 'MASTER/effect_0/hmf_freq': 4000, 'MASTER/effect_0/hf_freq': 7000, 'MASTER/effect_0/mf_gain': 0, 'AUX 4/effect_1/hf_gain': 0,
+    'MASTER/effect_2/delay_a': 420, 'MASTER/effect_2/mix': 15, 'MASTER/effect_2/level': 0, 'MASTER/effect_3/mix': 15, 'MASTER/effect_3/bass': 0, 'MASTER/effect_3/treble': 0, 'MASTER/effect_3/pre_delay': 0 }).filter(([k, v]) => !(Math.abs(readingAt(k, neutral[k]!)! - v) <= v * 0.01 + 0.002)).map(([k]) => `${k} ${readingAt(k, neutral[k]!)}`)
+  same(reads, [], 'what a new preset reads'); same(Object.entries(neutral).filter(([k, v]) => v !== 0 && /(master_enable|\/power|\/mute|\/meter|wet_solo|sync|[hl]c_enable)$/.test(k)).map(([k]) => k), [], 'with everything off')
   same(['A/B: "x"?', '..', 'Solo.', 'Ñandú 2'].map(fileName), ['A-B- -x--.oxstomp', 'Preset.oxstomp', 'Solo.oxstomp', 'Ñandú 2.oxstomp'], 'names of files')
 }
 
