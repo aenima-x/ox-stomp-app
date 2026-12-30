@@ -24,6 +24,7 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>CFBundleVersion</key><string>34</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSHumanReadableCopyright</key><string>By Aenima-x</string>
 </dict></plist>
 P
 codesign --force --sign - "$app"
