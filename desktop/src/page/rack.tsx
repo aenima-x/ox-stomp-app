@@ -165,12 +165,12 @@ const segments: Record<string, number[]> = { 0: [0, 1, 2, 3, 4, 5], 1: [1, 2], 2
 /** Both ends of each segment, in a digit 11 wide and 26 high. */
 const strokes = [[1.5, 0, 9.5, 0], [11, 1.5, 11, 11.5], [11, 14.5, 11, 24.5], [1.5, 26, 9.5, 26], [0, 14.5, 0, 24.5], [0, 1.5, 0, 11.5], [1.5, 13, 9.5, 13]] as const
 
-/** A delay time in seven-segment digits, dimmed while the delay is off. Anything that isn't a number is written out. */
+/** A delay time in seven-segment digits, dark while the delay is off. Anything that isn't a number is written out. */
 function Digits({ label, text, on }: { label: string, text: string, on: boolean }) {
-  const [number = '', unit = ''] = text.split(/\s+/, 2), side = { color: glow(on ? 0.8 : 0.4) }
+  const [number = '', unit = ''] = on ? text.split(/\s+/, 2) : [], side = { color: glow(on ? 0.8 : 0) }
   return <div class="time" aria-hidden="true">
     <b style={side}>{label}</b>
-    {/^[-\d.]+$/.test(number) ? <><Canvas width={68} height={28} deps={[number, on]} draw={(c, sharp) => {
+    {!on || /^[-\d.]+$/.test(number) ? <><Canvas width={68} height={28} deps={[number, on]} draw={(c, sharp) => {
       const digit = (character: string, slot: number, strength: number) => {
         const place = (x: number, y: number) => [slot * 17 + 3.5 + x - y * 0.08, y + 1] as const // slightly slanted
         c.beginPath()
@@ -180,29 +180,30 @@ function Digits({ label, text, on }: { label: string, text: string, on: boolean 
       for (let i = 0; i < 4; i++) digit('8', i, 0.07)
       let slot = Math.max(4 - number.replaceAll('.', '').length, 0) // right-aligned over unlit places
       for (const n of number) {
-        if (n === '.') { c.beginPath(); c.arc(slot * 17 - 2.1, 26.5, 1.5, 0, 7); c.fillStyle = glow(on ? 1 : 0.4); c.fill(); continue }
-        if (on) { c.save(); c.filter = `blur(${3 * sharp}px)`; digit(n, slot, 0.6); c.restore() }
-        digit(n, slot++, on ? 1 : 0.4)
+        if (n === '.') { c.beginPath(); c.arc(slot * 17 - 2.1, 26.5, 1.5, 0, 7); c.fillStyle = glow(1); c.fill(); continue }
+        c.save(); c.filter = `blur(${3 * sharp}px)`; digit(n, slot, 0.6); c.restore()
+        digit(n, slot++, 1)
       }
-    }} /><b class="unit" style={side}>{unit}</b></> : <span class="words" style={{ color: glow(on ? 1 : 0.4) }}>{text}</span>}
+    }} /><b class="unit" style={side}>{unit}</b></> : <span class="words" style={{ color: glow(1) }}>{text}</span>}
   </div>
 }
 
 /**
- * The echoes of both sides fading over three seconds, from the delay time and feedback the pedal reports.
+ * The echoes of both sides fading over three seconds, from the delay time and feedback the pedal reports. Dark while the delay is off.
  * The feedback comes as the time to fade away, or in the short modes (chorus and flanger) as a percentage. Below zero it is inverted.
  */
 function Echoes({ a, b, feedback, on }: { a: number, b: number, feedback: string, on: boolean }) {
   const [ref, { width, height }] = useSize<HTMLDivElement>()
   return <div class="glass echoes" ref={ref} aria-hidden="true">{width > 0 && <Canvas width={width} height={height} deps={[a, b, feedback, on, document.fonts.status]} draw={c => {
+    if (!on) return
     const strength = Math.abs(amount(feedback) ?? 0), span = 3000, mid = height / 2, room = mid - 7
     const fade = (n: number, time: number) => feedback.includes('%') ? Math.min(strength / 100, 1) ** (n - 1) : 10 ** (-3 * (n - 1) * time / 1000 / Math.max(strength, 0.05))
     // Side A above, side B below, and how much time the whole width covers.
-    c.font = "700 8px 'Inter Variable'"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = glow(on ? 0.7 : 0.4)
+    c.font = "700 8px 'Inter Variable'"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = glow(0.7)
     c.fillText('A', 9, mid - 10); c.fillText('B', 9, mid + 10); c.fillText('3 s', width - 13, mid)
     const bar = (t: number, level: number, up: boolean, light: number) => {
       const h = Math.max(level * room, 0.8), x = 20 + t / span * (width - 46)
-      c.fillStyle = glow(light * (on ? 1 : 0.4)); c.fillRect(x - 1.3, up ? mid - 1 - h : mid + 1, 2.6, h)
+      c.fillStyle = glow(light); c.fillRect(x - 1.3, up ? mid - 1 - h : mid + 1, 2.6, h)
     }
     bar(0, 1, true, 1); bar(0, 1, false, 1)
     for (const [time, up] of [[a, true], [b, false]] as const) if (time > 5) for (let n = 1; n <= 120 && n * time < span; n++) bar(n * time, 0.9 * fade(n, time), up, 0.8)

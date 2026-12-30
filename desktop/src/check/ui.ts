@@ -207,6 +207,15 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     const width = () => run<number>(`document.querySelector('.digits').getBoundingClientRect().width`), was = await width()
     await pretend('1.16 s', '620 ms', 'seconds'); check('the displays keep their size', Math.abs(await width() - was) < 1)
     await pretend('1/8 D', '74.3 ms', 'notes')
+    // Turned off, its displays show nothing, so that it doesn't look as if it were on.
+    const power = 'MASTER/effect_2/power', lit = () => run<string>(`[...document.querySelectorAll('.glass canvas')].map(c => Math.max(...c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 === 3))).join()`)
+    const words = () => run<string>(`[...document.querySelectorAll('.digits .unit, .digits .words')].map(e => e.textContent).join('')`)
+    if (at(power) < 1) await click('Delay')
+    const light = await lit(), said = await words(); await click('Delay')
+    const dark = (await lit()).split(',').map(Number), silent = await words(); await picture('delay-off')
+    check(`displays: lit ${light} “${said}”, off ${dark} “${silent}”`, light.split(',').every(v => Number(v) > 200) && said !== '' && dark.length === 3 && dark.every(v => v < 60) && silent === '')
+    check('turned off, they keep their size', Math.abs(await width() - was) < 1)
+    await click('Delay')
   }
 
   // What the question on screen says, or null. Buttons are clicked where they are, by their text.

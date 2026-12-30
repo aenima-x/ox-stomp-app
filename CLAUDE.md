@@ -28,7 +28,7 @@ OX_ART=$PWD/art/images OX_SELFTEST=1 "$B"                                       
 OX_ART=$PWD/art/images OX_DEMO=research/nodes.json OX_SNAPSHOT=/tmp/shots "$B"       # no pedal; the folder must exist
 ```
 
-Demo mode takes over a minute; `OX_PART=pictures`, `clicks` and `units` (EQ graph, rack, large window) run its three parts, which can go at the same time. The README's screenshots (`docs/`) are its `tab<n>.png` files converted to JPEG.
+Demo mode takes over a minute; `OX_PART=pictures`, `clicks` and `units` (EQ graph, rack, large window) run its three parts, which can go at the same time. The README's screenshots (`docs/`) are its `tab<n>.png` files converted to JPEG. In the delay's, the recorded delay was turned on, because its displays are dark while it's off.
 
 Others: `OX_DEMO_USER` (demo with a user preset active), `OX_KEEP` (self-test leaves its preset behind), `OX_DEBUG` (protocol trace).
 

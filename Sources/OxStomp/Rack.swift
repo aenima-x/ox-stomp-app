@@ -290,28 +290,28 @@ private struct Glass: View {
 }
 private let glow = Color(red: 1, green: 0.17, blue: 0.10)
 
-/// A delay time in seven-segment digits, dimmed while the delay is off. Anything that isn't a number is written out.
+/// A delay time in seven-segment digits, dark while the delay is off. Anything that isn't a number is written out.
 private struct Digits: View {
     let k: CGFloat, label: String, text: String, on: Bool
     private static let segments: [Character: [Int]] = ["0": [0, 1, 2, 3, 4, 5], "1": [1, 2], "2": [0, 1, 6, 4, 3], "3": [0, 1, 6, 2, 3], "4": [5, 6, 1, 2], "5": [0, 5, 6, 2, 3], "6": [0, 5, 4, 3, 2, 6], "7": [0, 1, 2], "8": [0, 1, 2, 3, 4, 5, 6], "9": [0, 1, 2, 3, 5, 6], "-": [6]]
     var body: some View {
-        let parts = text.split(separator: " ", maxSplits: 1).map(String.init), number = parts.first ?? "", plain = !number.isEmpty && number.allSatisfy { Self.segments[$0] != nil || $0 == "." }
+        let text = on ? text : "", parts = text.split(separator: " ", maxSplits: 1).map(String.init), number = parts.first ?? "", plain = !on || !number.isEmpty && number.allSatisfy { Self.segments[$0] != nil || $0 == "." }
         HStack(alignment: .bottom, spacing: 5 * k) {
-            Text(label).font(.system(size: 9 * k, weight: .bold)).foregroundStyle(glow.opacity(on ? 0.8 : 0.4))
+            Text(label).font(.system(size: 9 * k, weight: .bold)).foregroundStyle(glow.opacity(on ? 0.8 : 0))
             if plain {
                 let digits = number.filter { $0 != "." }.count
                 Canvas { ctx, s in
                     var slot = max(4 - digits, 0) // right-aligned over unlit places
                     for i in 0..<4 { draw(ctx, "8", i, 0.07) }
                     for c in number {
-                        if c == "." { ctx.fill(Path(ellipseIn: CGRect(x: CGFloat(slot) * 17 * k - 3.6 * k, y: 25 * k, width: 3 * k, height: 3 * k)), with: .color(glow.opacity(on ? 1 : 0.4))); continue }
-                        if on { var soft = ctx; soft.addFilter(.blur(radius: 3 * k)); draw(soft, c, slot, 0.6) }
-                        draw(ctx, c, slot, on ? 1 : 0.4); slot += 1
+                        if c == "." { ctx.fill(Path(ellipseIn: CGRect(x: CGFloat(slot) * 17 * k - 3.6 * k, y: 25 * k, width: 3 * k, height: 3 * k)), with: .color(glow)); continue }
+                        var soft = ctx; soft.addFilter(.blur(radius: 3 * k)); draw(soft, c, slot, 0.6)
+                        draw(ctx, c, slot, 1); slot += 1
                     }
                 }.frame(width: 68 * k, height: 28 * k)
-                Text(parts.count > 1 ? parts[1] : "").font(.system(size: 9 * k, weight: .bold)).foregroundStyle(glow.opacity(on ? 0.8 : 0.4)).fixedSize().frame(width: 15 * k, alignment: .leading) // the same for "ms" and "s"
+                Text(parts.count > 1 ? parts[1] : "").font(.system(size: 9 * k, weight: .bold)).foregroundStyle(glow.opacity(0.8)).fixedSize().frame(width: 15 * k, alignment: .leading) // the same for "ms" and "s"
             } else {
-                Text(text).font(.system(size: 17 * k, weight: .semibold, design: .monospaced)).foregroundStyle(glow.opacity(on ? 1 : 0.4)).lineLimit(1).minimumScaleFactor(0.5).frame(width: 88 * k)
+                Text(text).font(.system(size: 17 * k, weight: .semibold, design: .monospaced)).foregroundStyle(glow).lineLimit(1).minimumScaleFactor(0.5).frame(width: 88 * k)
             }
         }.accessibilityHidden(true)
     }
@@ -327,21 +327,22 @@ private struct Digits: View {
     }
 }
 
-/// The echoes of both sides fading over three seconds, from the delay time and feedback the pedal reports.
+/// The echoes of both sides fading over three seconds, from the delay time and feedback the pedal reports. Dark while the delay is off.
 /// The feedback comes as the time to fade away, or in the short modes (chorus and flanger) as a percentage. Below zero it is inverted.
 private struct Echoes: View {
     let k: CGFloat, a: Double, b: Double, feedback: String, on: Bool
     var body: some View {
         Canvas { ctx, s in
+            guard on else { return }
             let amount = abs(amount(feedback) ?? 0), percent = feedback.contains("%")
             func fade(_ n: Int, _ time: Double) -> Double { percent ? pow(min(amount / 100, 1), Double(n - 1)) : pow(10, -3 * Double(n - 1) * time / 1000 / max(amount, 0.05)) }
             let span = 3000.0, mid = s.height / 2, room = mid - 7 * k
             // Side A above, side B below, and how much time the whole width covers.
-            func note(_ t: String, _ x: CGFloat, _ y: CGFloat) { ctx.draw(Text(t).font(.system(size: 8 * k, weight: .bold)).foregroundColor(glow.opacity(on ? 0.7 : 0.4)), at: CGPoint(x: x, y: y)) }
+            func note(_ t: String, _ x: CGFloat, _ y: CGFloat) { ctx.draw(Text(t).font(.system(size: 8 * k, weight: .bold)).foregroundColor(glow.opacity(0.7)), at: CGPoint(x: x, y: y)) }
             note("A", 9 * k, mid - 10 * k); note("B", 9 * k, mid + 10 * k); note("3 s", s.width - 13 * k, mid)
             func bar(_ t: Double, _ level: Double, _ up: Bool, _ strength: Double) {
                 let h = max(CGFloat(level) * room, 0.8 * k), x = 20 * k + CGFloat(t / span) * (s.width - 46 * k)
-                ctx.fill(Path(CGRect(x: x - 1.3 * k, y: up ? mid - 1 * k - h : mid + 1 * k, width: 2.6 * k, height: h)), with: .color(glow.opacity(strength * (on ? 1 : 0.4))))
+                ctx.fill(Path(CGRect(x: x - 1.3 * k, y: up ? mid - 1 * k - h : mid + 1 * k, width: 2.6 * k, height: h)), with: .color(glow.opacity(strength)))
             }
             bar(0, 1, true, 1); bar(0, 1, false, 1)
             for (time, up) in [(a, true), (b, false)] where time > 5 {
