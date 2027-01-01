@@ -12,7 +12,12 @@ export function CabPage() {
     return { art: micArt[pedal!.mics[i]], offAxis: !!axis && !isOn(axis), muted: isOn(control(p + 'out/mute')) }
   })
   return <div class="page">
-    <Panel title="Cabinet" trailing={<div style={{ width: 390 }}><Chooser label="cabinet" options={ids.map(cabName)} index={pedal!.cab} choose={i => call('setCab', i)} help={gear && `${gear.about}. On the pedal: ${gear.original}`} /></div>}>
+    <Panel title="Cabinet" trailing={<div class="cab-choice" title={gear && `${gear.about}. Universal Audio’s name: ${gear.original}`}>
+      {/* An "i" that tells what Universal Audio calls the cabinet. The browser closes it with Escape or a click elsewhere. */}
+      {gear && <><button class="info" aria-label="Original cabinet name" popovertarget="cab-info"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.8" /><path d="M8 7.4v3.8M8 4.7v.1" /></svg></button>
+        <div id="cab-info" popover="auto" title=""><h3>Universal Audio’s name</h3><b>{gear.original}</b><p>{gear.about}</p><p class="sound">{gear.sound}</p></div></>}
+      <Chooser label="cabinet" options={ids.map(cabName)} index={pedal!.cab} choose={i => call('setCab', i)} />
+    </div>}>
       <CabinetScene cab={id} mics={mics} rug={isOn(control('AUX 3/effect_0/room_damp'))} />
     </Panel>
     <Panel title="Speaker" width={102}>

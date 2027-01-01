@@ -9,6 +9,7 @@ import { readingAt, scaleKey } from '../app/typed.ts'
 import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '../app/model.ts'
 import { agrees } from '../app/file.ts'
 import { newSound } from '../app/new.ts'
+import { cabs } from '../page/gear.ts'
 
 /** Uses the page as a person would, with mouse events, and compares with the model. Controls are found by their accessible name. */
 export async function checkPage(window: BrowserWindow, model: Model, folder: string, part?: string): Promise<boolean> {
@@ -61,6 +62,10 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
   const cab = s().cab, mics = s().mics
   await click('Next cabinet'); check('next cabinet', s().cab === (cab + 1) % 22)
   await click('Previous cabinet'); check('previous cabinet', s().cab === cab)
+  const info = () => run<string | null>(`document.querySelector('#cab-info:popover-open b')?.textContent ?? null`), told = [await info()]
+  await click('Original cabinet name'); told.push(await info()); await picture('cab-info')
+  await click('Original cabinet name'); told.push(await info()); await click('Original cabinet name'); stroke('Escape'); await sleep(100); told.push(await info())
+  check(`the cabinet's original name: ${told}`, told[1] === cabs[s().controls['AUX 1/effect_0/cab']!.options[cab]!]!.original && [0, 2, 3].every(i => told[i] === null))
   await click('Next mic 1'); check('next mic 1', s().mics[0] === (mics[0] + 1) % 7 && s().mics[1] === mics[1])
   await click('Previous mic 1')
   const room = 'effect_0/room_mic', roomWas = indexOf(s().controls['AUX 3/' + room])

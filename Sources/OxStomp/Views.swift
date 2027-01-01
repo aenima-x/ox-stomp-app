@@ -186,7 +186,10 @@ struct CabPage: View {
     var body: some View {
         let cabs = model.controls["AUX 1/effect_0/cab"]?.options ?? [], gear = cabs.indices.contains(model.cab) ? Gear.cabs[cabs[model.cab]] : nil
         HStack(spacing: 14) {
-            Panel("Cabinet", trailing: Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390).help(gear.map { "\($0.about). On the pedal: \($0.original)" } ?? "")) {
+            Panel("Cabinet", trailing: HStack(spacing: 8) {
+                if let gear { CabInfo(cab: gear) }
+                Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390)
+            }.help(gear.map { "\($0.about). Universal Audio’s name: \($0.original)" } ?? "")) {
                 CabinetScene(cab: cabs.indices.contains(model.cab) ? cabs[model.cab] : "", mics: [placed(0), placed(1)], rug: model.controls["AUX 3/effect_0/room_damp"]?.isOn == true).frame(maxHeight: .infinity)
             }
             // Narrow, to leave the room to the picture.
@@ -199,6 +202,28 @@ struct CabPage: View {
                     Spacer(minLength: 0)
                 }.frame(maxHeight: .infinity)
             }.frame(width: 102)
+        }
+    }
+}
+
+/// An "i" that tells what Universal Audio calls the cabinet.
+private struct CabInfo: View {
+    final class Shown: ObservableObject { @Published var on = false }
+    let cab: Gear.Cab
+    @StateObject private var shown = Shown()
+    var body: some View {
+        Button { shown.on.toggle() } label: {
+            Image(systemName: "info.circle").font(.system(size: 14, weight: .semibold)).foregroundStyle(shown.on ? Theme.amber : Theme.dim).frame(width: 22, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("Original cabinet name")
+        .popover(isPresented: $shown.on, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("UNIVERSAL AUDIO’S NAME").font(Theme.label(10)).tracking(1.2).foregroundStyle(Theme.dim)
+                Text(cab.original).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(Theme.amber).textSelection(.enabled)
+                Text(cab.about).font(.system(size: 12)).foregroundStyle(Theme.cream).fixedSize(horizontal: false, vertical: true)
+                Text(cab.sound).font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+            }.frame(width: 250, alignment: .leading).padding(14)
+            .background { Color(red: 0.165, green: 0.15, blue: 0.137).padding(-30) } // its arrow too, whatever the system's appearance
         }
     }
 }

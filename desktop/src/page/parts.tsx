@@ -15,9 +15,9 @@ export const Chevron = ({ left = false, size = 10, weight = 2.4 }: { left?: bool
   <svg width={size * 0.62} height={size} viewBox="0 0 6.2 10" fill="none" stroke="currentColor" stroke-width={weight} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={left ? 'M4.9 1.3 1.3 5l3.6 3.7' : 'M1.3 1.3 4.9 5 1.3 8.7'} /></svg>
 
 /** Previous / menu / next, on a dark display. */
-export function Chooser({ label, options, index, choose, help }: { label: string, options: string[], index: number, choose: (i: number) => void, help?: string }) {
+export function Chooser({ label, options, index, choose }: { label: string, options: string[], index: number, choose: (i: number) => void }) {
   const step = (by: number) => () => { if (options.length) choose((index + by + options.length) % options.length) }
-  return <div class="chooser" title={help}>
+  return <div class="chooser">
     <button aria-label={`Previous ${label}`} onClick={step(-1)}><Chevron left /></button>
     <select aria-label={label} value={index} onChange={e => choose(Number(e.currentTarget.value))}>
       {options.map((o, i) => <option key={i} value={i}>{o}</option>)}

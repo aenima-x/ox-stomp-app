@@ -158,6 +158,14 @@ extension Delegate {
         func strip(_ i: Int, _ x: CGFloat, _ up: CGFloat) -> CGPoint { desk(Desk.side + Desk.strip * CGFloat(i) + x, up) }
         let rows = (0..<3).map { (strip($0, 10, 307), strip($0, 228, 307)) }
         let right = v.bounds.width
+        if part != "units" { // the cabinet's original name: one click shows it, and another one hides it
+            func note() -> NSWindow? { NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+            await click(right - 559, 150, 20); let shown = note()
+            if let n = shown?.contentView, let rep = n.bitmapImageRepForCachingDisplay(in: n.bounds) { n.cacheDisplay(in: n.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/cab-info.png")) }
+            picture("cab-info-window")
+            await click(right - 559, 150, 21); try? await Task.sleep(for: .milliseconds(400))
+            print("key cabinet info: \(shown != nil && note() == nil ? "right" : "WRONG (shown \(shown != nil), hidden \(note() == nil))")")
+        }
         func level(_ out: String) -> Double { model.controls[out + "gain"]?.normalized ?? -1 }
         func drag(_ x: CGFloat, _ y: CGFloat) async {
             await send(.leftMouseDown, x, y, 2)

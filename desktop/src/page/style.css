@@ -62,6 +62,15 @@ canvas { pointer-events: none }
 .chooser button:hover { color: var(--cream) }
 .chooser select { flex: 1; min-width: 0; appearance: none; text-align: center; text-align-last: center; text-overflow: ellipsis; font: 700 13px var(--round); color: var(--amber) }
 .chooser option { background: #1a1716; color: var(--cream); font: 13px 'Inter Variable', sans-serif }
+.cab-choice { display: flex; align-items: center; gap: 8px }
+.cab-choice .chooser { width: 390px }
+.info { width: 22px; height: 28px; color: var(--dim); anchor-name: --cab-info }
+.info:hover { color: var(--cream) }
+.info:has(+ :popover-open) { color: var(--amber) }
+#cab-info { position: fixed; position-anchor: --cab-info; inset: auto; top: anchor(bottom); left: anchor(center); translate: -50% 4px; width: 278px; padding: 14px; border: 0; border-radius: 9px; background: #2a2623; color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 30px rgb(0 0 0 / 0.6); font-size: 12px }
+#cab-info h3 { font: 700 10px var(--round); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim) }
+#cab-info b { display: block; margin: 4px 0; font: 800 17px/1.25 var(--round); color: var(--amber); user-select: text; cursor: text }
+#cab-info .sound { margin-top: 8px; color: var(--dim) }
 .logo { mask: url(art/gear/logo.png) center / contain no-repeat }
 .knob { display: flex; flex-direction: column; align-items: center; white-space: nowrap; line-height: 1.25 }
 .knob-label { font-family: var(--round); font-weight: 700; color: var(--dim) }
