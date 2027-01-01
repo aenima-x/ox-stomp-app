@@ -1,8 +1,8 @@
 import { indexOf, isMuted, isOn, muteOf, shown } from '../app/controls.ts'
 import { Canvas, Scale } from './canvas.tsx'
-import { micArt, micName, roomArt, roomMics } from './gear.ts'
+import { micArt, micName, micNotes, roomArt, roomMics, roomNotes, type Note } from './gear.ts'
 import { Knob, slider, useDrag, Reading } from './knob.tsx'
-import { Chevron, Chooser, Lamp, Logo } from './parts.tsx'
+import { Chevron, Chooser, Info, InfoMark, Lamp, Logo } from './parts.tsx'
 import { call, control, equalizers, look, pedal, show, type EQTarget, type Tab } from './store.ts'
 
 /** The console's design size. It is laid out at it and zoomed whole, so it keeps its proportions in any window. */
@@ -24,14 +24,14 @@ export function Desk({ height }: { height: number }) {
         <div class="wood" />
         <div class="bed">
           {([0, 1] as const).map(i => {
-            const p = `AUX ${i + 1}/`, mic = pedal!.mics[i]
-            return <Strip key={i} title={`Mic ${i + 1}`} target={i === 0 ? 'mic1' : 'mic2'} outputs={[p]} pan={['Pan', [p + 'out/pan']]} picture={micArt[mic]}
-              chooser={<Chooser label={`mic ${i + 1}`} options={(control(p + 'effect_0/mic')?.options ?? []).map(micName)} index={mic} choose={n => call('setMic', i, n)} />}>
+            const p = `AUX ${i + 1}/`, mic = pedal!.mics[i], mics = control(p + 'effect_0/mic')?.options ?? []
+            return <Strip key={i} title={`Mic ${i + 1}`} target={i === 0 ? 'mic1' : 'mic2'} outputs={[p]} pan={['Pan', [p + 'out/pan']]} picture={micArt[mic]} note={micNotes[mics[mic] ?? '']}
+              chooser={<Chooser label={`mic ${i + 1}`} options={mics.map(micName)} index={mic} choose={n => call('setMic', i, n)} />}>
               <CapSwitch art="switch_off_axis" name={`Mic ${i + 1} off axis`} keys={[p + 'effect_0/axis']} inverted />
               <CapSwitch art="switch_lo_cut" name={`Mic ${i + 1} low cut`} keys={[p + 'effect_0/hp']} />
             </Strip>
           })}
-          <Strip title="Room" target="room" outputs={sides} pan={['Balance', sides.map(s => s + 'effect_0/room_balance')]} picture={roomArt[room]}
+          <Strip title="Room" target="room" outputs={sides} pan={['Balance', sides.map(s => s + 'effect_0/room_balance')]} picture={roomArt[room]} note={roomNotes[room]}
             chooser={<Chooser label="room mic" options={roomMics} index={room} choose={n => call('choose', sides.map(s => s + 'effect_0/room_mic'), n)} />}>
             <CapSwitch art="switch_damp" name="Room damping" keys={sides.map(s => s + 'effect_0/room_damp')} />
             <CapSwitch art="switch_lo_cut" name="Room low cut" keys={sides.map(s => s + 'effect_0/room_hp')} />
@@ -46,13 +46,14 @@ export function Desk({ height }: { height: number }) {
 
 type Children = preact.ComponentChildren
 /** One channel: its mic, fader, pan and switches. The room is two linked outputs. */
-function Strip({ title, target, outputs, pan, chooser, picture, children }: { title: string, target: EQTarget, outputs: string[], pan: [string, string[]], chooser: Children, picture?: string, children: Children }) {
+function Strip({ title, target, outputs, pan, chooser, picture, note, children }: { title: string, target: EQTarget, outputs: string[], pan: [string, string[]], chooser: Children, picture?: string, note?: Note, children: Children }) {
   const channels = outputs.map(o => o.slice(0, -1)), first = channels[0]!, silent = isOn(control(muteOf(first))), muted = isMuted(pedal!, first), solo = pedal!.solo.includes(first), { prefixes } = equalizers[target], power = prefixes.map(p => p + 'master_enable')
+  const portrait = `portrait${silent ? ' muted' : ''}`, photo = picture && <img src={`art/gear/front_${picture}.png`} alt="" draggable={false} />
   return <div class="strip">
     <div class="strip-body">
       {chooser}
       <div class="strip-row">
-        <div class={`portrait${silent ? ' muted' : ''}`}>{picture && <img src={`art/gear/front_${picture}.png`} alt="" draggable={false} />}</div>
+        {note ? <Info id={`about-${target}`} name={`About ${title === 'Room' ? 'room mic' : title.toLowerCase()}`} note={note} look={portrait} above>{photo}<InfoMark size={11} /></Info> : <div class={portrait}>{photo}</div>}
         <Fader label={`${title} volume`} keys={outputs.map(o => o + 'out/gain')} dark={silent} />
         <div class="strip-side">
           <Knob label={pan[0]} keys={pan[1]} size={34} pan name={`${title} ${pan[0].toLowerCase()}`} look={printed} />

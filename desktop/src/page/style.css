@@ -64,13 +64,14 @@ canvas { pointer-events: none }
 .chooser option { background: #1a1716; color: var(--cream); font: 13px 'Inter Variable', sans-serif }
 .cab-choice { display: flex; align-items: center; gap: 8px }
 .cab-choice .chooser { width: 390px }
-.info { width: 22px; height: 28px; color: var(--dim); anchor-name: --cab-info }
+.info { width: 22px; height: 28px; color: var(--dim) }
 .info:hover { color: var(--cream) }
-.info:has(+ :popover-open) { color: var(--amber) }
-#cab-info { position: fixed; position-anchor: --cab-info; inset: auto; top: anchor(bottom); left: anchor(center); translate: -50% 4px; width: 278px; padding: 14px; border: 0; border-radius: 9px; background: #2a2623; color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 30px rgb(0 0 0 / 0.6); font-size: 12px }
-#cab-info h3 { font: 700 10px var(--round); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim) }
-#cab-info b { display: block; margin: 4px 0; font: 800 17px/1.25 var(--round); color: var(--amber); user-select: text; cursor: text }
-#cab-info .sound { margin-top: 8px; color: var(--dim) }
+.info:has(+ :popover-open), .portrait:has(+ :popover-open) .info-mark { color: var(--amber) }
+.note { position: fixed; inset: auto; top: anchor(bottom); left: anchor(center); translate: -50% 4px; width: 278px; padding: 14px; border: 0; border-radius: 9px; background: #2a2623; color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 30px rgb(0 0 0 / 0.6); font-size: 12px; white-space: normal }
+.note.above { top: auto; bottom: anchor(top); left: anchor(left); translate: 0 -4px }
+.note h3 { font: 700 10px var(--round); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim) }
+.note b { display: block; margin: 4px 0; font: 800 17px/1.25 var(--round); color: var(--amber); user-select: text; cursor: text }
+.note .sound { margin-top: 8px; color: var(--dim) }
 .logo { mask: url(art/gear/logo.png) center / contain no-repeat }
 .knob { display: flex; flex-direction: column; align-items: center; white-space: nowrap; line-height: 1.25 }
 .knob-label { font-family: var(--round); font-weight: 700; color: var(--dim) }
@@ -107,8 +108,9 @@ canvas { pointer-events: none }
 .tape { position: relative; flex: none; height: 37px; padding-bottom: 12px; display: grid; place-items: center; font: 20px 'Caveat Brush', cursive; color: #17171c }
 /* The tape the names are written on, and the arm rest, in one piece. */
 .bed::before { content: ''; position: absolute; inset: auto 0 0; height: 37px; background: linear-gradient(#3b3b3b, #141414 50%, #050505) bottom / 100% 12px no-repeat, linear-gradient(#f7f4e9, #e7e3d6); box-shadow: 0 0 3px rgb(0 0 0 / 0.4) }
-.portrait { flex: none; width: 46px; height: 132px; padding: 6px 3px; border-radius: 9px; overflow: hidden; background: radial-gradient(circle at 50% 35%, #5c4f45 4px, #1a1614 100px); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09) }
+.portrait { flex: none; position: relative; width: 46px; height: 132px; padding: 6px 3px; border-radius: 9px; overflow: hidden; background: radial-gradient(circle at 50% 35%, #5c4f45 4px, #1a1614 100px); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09) }
 .portrait img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(2px 4px 4px rgb(0 0 0 / 0.5)) }
+.portrait .info-mark { position: absolute; top: 4px; right: 4px; color: rgb(255 255 255 / 0.6) }
 .portrait.muted { filter: saturate(0) brightness(0.45) }
 .strip-side { align-self: stretch; width: 94px; display: flex; flex-direction: column; align-items: center; justify-content: space-between }
 .caps { display: grid; grid-template-columns: 42px 52px; row-gap: 4px }

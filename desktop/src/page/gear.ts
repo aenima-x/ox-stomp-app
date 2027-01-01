@@ -1,8 +1,9 @@
 // The real equipment behind each of the pedal's models. Only names: the pedal is still addressed by its own ids and
 // positions. Copied from the Mac app's Gear.swift.
 
-/** `original` is its name in Universal Audio's OX app. `sound` is our own summary of what that app says of it. */
-interface Cab { size: string, cabinet: string, speaker: string, about: string, original: string, sound: string }
+/** `original` is the name in Universal Audio's OX app. `sound` is our own summary of what that app says. */
+export interface Note { original: string, about: string, sound: string }
+interface Cab extends Note { size: string, cabinet: string, speaker: string }
 /** By the pedal's id. */
 export const cabs: Record<string, Cab> = {
   '1x10_black_cha': { size: '1x10', cabinet: 'Fender Super Champ', speaker: 'Fender Blue', about: 'Fender Super Champ with a vintage Fender “Blue”', original: '1x10 Black Cha', sound: 'Small and open-backed, with the honk of a small amp. Pushed hard, it adds low sub-octaves on high notes around F and B.' },
@@ -40,6 +41,25 @@ const mics: Record<string, string> = {
 }
 /** In the pedal's order. */
 export const roomMics = ['Manley + U 67 (stereo)', 'R84 + R-121 (stereo)', 'Manley Reference', 'Neumann U 67', 'AEA R84', 'Royer R-121']
+/** By the pedal's own option name. */
+export const micNotes: Record<string, Note> = {
+  'Dynamic 421': { original: 'Dynamic 421', about: 'Sennheiser MD 421', sound: 'Fuller lows and smoother highs than the SM57, for smooth distorted tones. Modelled on a white one from 1963.' },
+  'Dynamic 57': { original: 'Dynamic 57', about: 'Shure SM57', sound: 'The usual choice for loud guitar amps. Rolled-off lows and forward upper mids, so it cuts through a mix.' },
+  'Condenser 414': { original: 'Condenser 414', about: 'AKG C414', sound: 'Clear highs and punchy lows, a modern “smile” curve. Some speakers may need the low cut.' },
+  'Ribbon 160': { original: 'Ribbon 160', about: 'Beyerdynamic M 160', sound: 'Smooth mids and warm highs, as on late-’60s English rock records. Modelled on a silver one from the ’60s.' },
+  'Ribbon 121': { original: 'Ribbon 121', about: 'Royer R-121', sound: 'Silky highs and deep lows. Often paired with the SM57, and good by itself. Some speakers may need the low cut.' },
+  'Condenser 67': { original: 'Condenser 67', about: 'Neumann U 67', sound: 'A wide range without harsh highs or heavy lows, and a gentle lift in the upper mids for distorted rhythm.' },
+  'direct': { original: 'Direct', about: 'Direct box (DI)', sound: 'Only the amp: no speaker and no microphone.' },
+}
+/** In the pedal's order. */
+export const roomNotes: Note[] = [
+  { original: 'Condenser Stereo', about: 'Manley + U 67, a stereo pair', sound: 'By the drums, with clear highs and thick lows. DAMP tightens the lows and makes the room quicker.' },
+  { original: 'Ribbon Stereo', about: 'R84 + R-121, a stereo pair', sound: 'By the drums, warm and vintage. DAMP takes out mids and makes the room quicker.' },
+  { original: 'Condenser Man Mono', about: 'Manley Reference', sound: 'On the left of the room, with punchy mids and thick lows. DAMP tightens the lows and tames the mids.' },
+  { original: 'Condenser 67 Mono', about: 'Neumann U 67', sound: 'On the right of the room, near the drums, with smooth mids and strong lows. DAMP takes out the deepest lows.' },
+  { original: 'Ribbon 84 Mono', about: 'AEA R84', sound: 'An old studio sound, dark and centred on the mids. DAMP takes out mids, adds some highs and makes the room quicker.' },
+  { original: 'Ribbon 121 Mono', about: 'Royer R-121', sound: 'Depth and punch that stay out of the way of the close mics’ highs. DAMP tightens the lows and makes the room quicker.' },
+]
 
 /** For anything a later firmware adds. */
 const plain = (id: string) => id.split('_').map(w => w.slice(0, 1).toUpperCase() + w.slice(1)).join(' ')

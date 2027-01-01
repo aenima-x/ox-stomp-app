@@ -9,7 +9,7 @@ import { readingAt, scaleKey } from '../app/typed.ts'
 import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '../app/model.ts'
 import { agrees } from '../app/file.ts'
 import { newSound } from '../app/new.ts'
-import { cabs } from '../page/gear.ts'
+import { cabs, micNotes, roomNotes } from '../page/gear.ts'
 
 /** Uses the page as a person would, with mouse events, and compares with the model. Controls are found by their accessible name. */
 export async function checkPage(window: BrowserWindow, model: Model, folder: string, part?: string): Promise<boolean> {
@@ -62,10 +62,14 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
   const cab = s().cab, mics = s().mics
   await click('Next cabinet'); check('next cabinet', s().cab === (cab + 1) % 22)
   await click('Previous cabinet'); check('previous cabinet', s().cab === cab)
-  const info = () => run<string | null>(`document.querySelector('#cab-info:popover-open b')?.textContent ?? null`), told = [await info()]
-  await click('Original cabinet name'); told.push(await info()); await picture('cab-info')
-  await click('Original cabinet name'); told.push(await info()); await click('Original cabinet name'); stroke('Escape'); await sleep(100); told.push(await info())
-  check(`the cabinet's original name: ${told}`, told[1] === cabs[s().controls['AUX 1/effect_0/cab']!.options[cab]!]!.original && [0, 2, 3].every(i => told[i] === null))
+  // The cards about the cabinet and the microphones: a click shows each, and another one or Escape hides it.
+  const card = () => run<string | null>(`document.querySelector('.note:popover-open b')?.textContent ?? null`), option = (key: string) => s().controls[key]!.options[indexOf(s().controls[key])]!
+  for (const [name, original] of [['cabinet', cabs[option('AUX 1/effect_0/cab')]!.original], ['mic 1', micNotes[option('AUX 1/effect_0/mic')]!.original], ['mic 2', micNotes[option('AUX 2/effect_0/mic')]!.original], ['room mic', roomNotes[indexOf(s().controls['AUX 3/effect_0/room_mic'])]!.original]] as const) {
+    const about = name === 'cabinet' ? 'About the cabinet' : `About ${name}`, told = [await card()]
+    await click(about); told.push(await card()); await picture('about-' + name.replace(' ', '-'))
+    await click(about); told.push(await card()); await click(about); stroke('Escape'); await sleep(100); told.push(await card())
+    check(`about the ${name}: ${told[1]}`, told[1] === original && [0, 2, 3].every(i => told[i] === null))
+  }
   await click('Next mic 1'); check('next mic 1', s().mics[0] === (mics[0] + 1) % 7 && s().mics[1] === mics[1])
   await click('Previous mic 1')
   const room = 'effect_0/room_mic', roomWas = indexOf(s().controls['AUX 3/' + room])

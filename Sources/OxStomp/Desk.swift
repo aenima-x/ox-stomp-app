@@ -56,10 +56,11 @@ struct Desk: View {
     }
 
     private func mic(_ i: Int) -> some View {
-        let p = "AUX \(i + 1)/", target: OxModel.EQTarget = i == 0 ? .mic1 : .mic2
+        let p = "AUX \(i + 1)/", target: OxModel.EQTarget = i == 0 ? .mic1 : .mic2, mics = model.controls["AUX \(i + 1)/effect_0/mic"]?.options ?? [], mic = mics.indices.contains(model.mics[i]) ? mics[model.mics[i]] : nil
         return Strip(model: model, k: k, title: "Mic \(i + 1)", target: target, outputs: [p], pan: ("Pan", [p + "out/pan"]),
-                     chooser: Chooser(label: "mic \(i + 1)", options: (model.controls[p + "effect_0/mic"]?.options ?? []).map(Gear.mic), index: model.mics[i], scale: k) { model.setMic(i, $0) },
-                     portrait: MicPortrait(id: Art.mics.indices.contains(model.mics[i]) ? Art.mics[model.mics[i]] : "57", muted: model.controls[p + "out/mute"]?.isOn == true, width: 46 * k, height: 132 * k)) {
+                     chooser: Chooser(label: "mic \(i + 1)", options: mics.map(Gear.mic), index: model.mics[i], scale: k) { model.setMic(i, $0) },
+                     portrait: MicPortrait(id: Art.mics.indices.contains(model.mics[i]) ? Art.mics[model.mics[i]] : "57", muted: model.controls[p + "out/mute"]?.isOn == true, width: 46 * k, height: 132 * k),
+                     note: mic.flatMap { Gear.micNotes[$0] }) {
             CapSwitch(model: model, k: k, art: "switch_off_axis", label: "OFF\nAXIS", name: "Mic \(i + 1) off axis", keys: [p + "effect_0/axis"], inverted: true)
             CapSwitch(model: model, k: k, art: "switch_lo_cut", label: "LO\nCUT", name: "Mic \(i + 1) low cut", keys: [p + "effect_0/hp"])
         }
@@ -69,7 +70,8 @@ struct Desk: View {
         let sides = ["AUX 3/", "AUX 4/"], index = model.controls["AUX 3/effect_0/room_mic"]?.index ?? 0, shown = Art.room.indices.contains(index) ? Art.room[index] : Art.room[0]
         return Strip(model: model, k: k, title: "Room", target: .room, outputs: sides, pan: ("Balance", sides.map { $0 + "effect_0/room_balance" }),
                      chooser: Chooser(label: "room mic", options: Gear.roomMics, index: index, scale: k) { model.choose(sides.map { $0 + "effect_0/room_mic" }, $0) },
-                     portrait: MicPortrait(id: shown.id, gear: Art.gearRoom.indices.contains(index) ? Art.gearRoom[index] : nil, pair: shown.pair, muted: model.controls["AUX 3/out/mute"]?.isOn == true, width: 46 * k, height: 132 * k)) {
+                     portrait: MicPortrait(id: shown.id, gear: Art.gearRoom.indices.contains(index) ? Art.gearRoom[index] : nil, pair: shown.pair, muted: model.controls["AUX 3/out/mute"]?.isOn == true, width: 46 * k, height: 132 * k),
+                     note: Gear.roomNotes.indices.contains(index) ? Gear.roomNotes[index] : nil) {
             CapSwitch(model: model, k: k, art: "switch_damp", label: "DAMP", name: "Room damping", keys: sides.map { $0 + "effect_0/room_damp" })
             CapSwitch(model: model, k: k, art: "switch_lo_cut", label: "LO\nCUT", name: "Room low cut", keys: sides.map { $0 + "effect_0/room_hp" })
         }
@@ -89,7 +91,7 @@ private struct Scribble: View {
 private struct Strip<Switches: View>: View {
     @ObservedObject var model: OxModel
     let k: CGFloat, title: String, target: OxModel.EQTarget, outputs: [String], pan: (label: String, keys: [String])
-    let chooser: Chooser, portrait: MicPortrait
+    let chooser: Chooser, portrait: MicPortrait, note: Gear.Note?
     @ViewBuilder let switches: Switches
 
     var body: some View {
@@ -97,7 +99,11 @@ private struct Strip<Switches: View>: View {
             VStack(spacing: 8 * k) {
                 chooser
                 HStack(spacing: 0) {
-                    portrait
+                    if let note {
+                        Info(name: "About \(chooser.label)", note: note, edge: .top) { open in
+                            portrait.overlay(alignment: .topTrailing) { Image(systemName: "info.circle").font(.system(size: 10 * k, weight: .semibold)).foregroundStyle(open ? Theme.amber : .white.opacity(0.6)).padding(4 * k) }
+                        }
+                    } else { portrait }
                     Spacer(minLength: 0)
                     Fader(model: model, label: "\(title) volume", keys: outputs.map { $0 + "out/gain" }, k: k, dark: model.controls[outputs[0] + "out/mute"]?.isOn == true)
                     Spacer(minLength: 0)

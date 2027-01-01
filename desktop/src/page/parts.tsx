@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact'
+import type { Note } from './gear.ts'
 
 export function Panel({ title, trailing, children, width }: { title: string, trailing?: ComponentChildren, children: ComponentChildren, width?: number }) {
   return <section class="panel" style={width ? { width, flex: 'none' } : { flex: 1, minWidth: 0 }}>
@@ -15,9 +16,9 @@ export const Chevron = ({ left = false, size = 10, weight = 2.4 }: { left?: bool
   <svg width={size * 0.62} height={size} viewBox="0 0 6.2 10" fill="none" stroke="currentColor" stroke-width={weight} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={left ? 'M4.9 1.3 1.3 5l3.6 3.7' : 'M1.3 1.3 4.9 5 1.3 8.7'} /></svg>
 
 /** Previous / menu / next, on a dark display. */
-export function Chooser({ label, options, index, choose }: { label: string, options: string[], index: number, choose: (i: number) => void }) {
+export function Chooser({ label, options, index, choose, help }: { label: string, options: string[], index: number, choose: (i: number) => void, help?: string }) {
   const step = (by: number) => () => { if (options.length) choose((index + by + options.length) % options.length) }
-  return <div class="chooser">
+  return <div class="chooser" title={help}>
     <button aria-label={`Previous ${label}`} onClick={step(-1)}><Chevron left /></button>
     <select aria-label={label} value={index} onChange={e => choose(Number(e.currentTarget.value))}>
       {options.map((o, i) => <option key={i} value={i}>{o}</option>)}
@@ -25,6 +26,18 @@ export function Chooser({ label, options, index, choose }: { label: string, opti
     </select>
     <button aria-label={`Next ${label}`} onClick={step(1)}><Chevron /></button>
   </div>
+}
+
+export const InfoMark = ({ size }: { size: number }) =>
+  <svg class="info-mark" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.8" /><path d="M8 7.4v3.8M8 4.7v.1" /></svg>
+export const aboutLine = (n: Note) => `${n.about}. Universal Audio’s name: ${n.original}`
+
+/** A button that tells what Universal Audio calls a cabinet or a microphone, and how it sounds. The browser closes the card with Escape or a click elsewhere. */
+export function Info({ id, name, note, look, above = false, children }: { id: string, name: string, note: Note, look: string, above?: boolean, children: ComponentChildren }) {
+  return <>
+    <button class={look} aria-label={name} title={aboutLine(note)} popovertarget={id} style={{ anchorName: `--${id}` }}>{children}</button>
+    <div id={id} class={`note${above ? ' above' : ''}`} popover="auto" style={{ positionAnchor: `--${id}` }}><h3>Universal Audio’s name</h3><b>{note.original}</b><p>{note.about}</p><p class="sound">{note.sound}</p></div>
+  </>
 }
 
 /** The pedal's logo in one colour. */

@@ -187,9 +187,11 @@ struct CabPage: View {
         let cabs = model.controls["AUX 1/effect_0/cab"]?.options ?? [], gear = cabs.indices.contains(model.cab) ? Gear.cabs[cabs[model.cab]] : nil
         HStack(spacing: 14) {
             Panel("Cabinet", trailing: HStack(spacing: 8) {
-                if let gear { CabInfo(cab: gear) }
-                Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390)
-            }.help(gear.map { "\($0.about). Universal Audio’s name: \($0.original)" } ?? "")) {
+                if let gear {
+                    Info(name: "About the cabinet", note: gear.note) { Image(systemName: "info.circle").font(.system(size: 14, weight: .semibold)).foregroundStyle($0 ? Theme.amber : Theme.dim).frame(width: 22, height: 28) }
+                }
+                Chooser(label: "cabinet", options: cabs.map(Gear.cab), index: model.cab) { model.setCab($0) }.frame(width: 390).help(gear.map { "\($0.about). Universal Audio’s name: \($0.original)" } ?? "")
+            }) {
                 CabinetScene(cab: cabs.indices.contains(model.cab) ? cabs[model.cab] : "", mics: [placed(0), placed(1)], rug: model.controls["AUX 3/effect_0/room_damp"]?.isOn == true).frame(maxHeight: .infinity)
             }
             // Narrow, to leave the room to the picture.
@@ -206,25 +208,26 @@ struct CabPage: View {
     }
 }
 
-/// An "i" that tells what Universal Audio calls the cabinet.
-private struct CabInfo: View {
-    final class Shown: ObservableObject { @Published var on = false }
-    let cab: Gear.Cab
+private final class Shown: ObservableObject { @Published var on = false }
+
+/// A button that tells what Universal Audio calls a cabinet or a microphone, and how it sounds. Its label knows whether the card is open.
+struct Info<Label: View>: View {
+    let name: String, note: Gear.Note
+    var edge = Edge.bottom
+    @ViewBuilder let label: (Bool) -> Label
     @StateObject private var shown = Shown()
     var body: some View {
-        Button { shown.on.toggle() } label: {
-            Image(systemName: "info.circle").font(.system(size: 14, weight: .semibold)).foregroundStyle(shown.on ? Theme.amber : Theme.dim).frame(width: 22, height: 28).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityLabel("Original cabinet name")
-        .popover(isPresented: $shown.on, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("UNIVERSAL AUDIO’S NAME").font(Theme.label(10)).tracking(1.2).foregroundStyle(Theme.dim)
-                Text(cab.original).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(Theme.amber).textSelection(.enabled)
-                Text(cab.about).font(.system(size: 12)).foregroundStyle(Theme.cream).fixedSize(horizontal: false, vertical: true)
-                Text(cab.sound).font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
-            }.frame(width: 250, alignment: .leading).padding(14)
-            .background { Color(red: 0.165, green: 0.15, blue: 0.137).padding(-30) } // its arrow too, whatever the system's appearance
-        }
+        Button { shown.on.toggle() } label: { label(shown.on).contentShape(Rectangle()) }
+            .buttonStyle(.plain).accessibilityLabel(name).help("\(note.about). Universal Audio’s name: \(note.original)")
+            .popover(isPresented: $shown.on, arrowEdge: edge) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("UNIVERSAL AUDIO’S NAME").font(Theme.label(10)).tracking(1.2).foregroundStyle(Theme.dim)
+                    Text(note.original).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(Theme.amber).textSelection(.enabled)
+                    Text(note.about).font(.system(size: 12)).foregroundStyle(Theme.cream).fixedSize(horizontal: false, vertical: true)
+                    Text(note.sound).font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                }.frame(width: 250, alignment: .leading).padding(14)
+                .background { Color(red: 0.165, green: 0.15, blue: 0.137).padding(-30) } // its arrow too, whatever the system's appearance
+            }
     }
 }
 

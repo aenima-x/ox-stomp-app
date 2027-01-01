@@ -158,13 +158,15 @@ extension Delegate {
         func strip(_ i: Int, _ x: CGFloat, _ up: CGFloat) -> CGPoint { desk(Desk.side + Desk.strip * CGFloat(i) + x, up) }
         let rows = (0..<3).map { (strip($0, 10, 307), strip($0, 228, 307)) }
         let right = v.bounds.width
-        if part != "units" { // the cabinet's original name: one click shows it, and another one hides it
-            func note() -> NSWindow? { NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
-            await click(right - 559, 150, 20); let shown = note()
-            if let n = shown?.contentView, let rep = n.bitmapImageRepForCachingDisplay(in: n.bounds) { n.cacheDisplay(in: n.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/cab-info.png")) }
-            picture("cab-info-window")
-            await click(right - 559, 150, 21); try? await Task.sleep(for: .milliseconds(400))
-            print("key cabinet info: \(shown != nil && note() == nil ? "right" : "WRONG (shown \(shown != nil), hidden \(note() == nil))")")
+        if part != "units" { // the cards about the cabinet and the microphones: one click shows each, and another one hides it
+            func card() -> NSWindow? { NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+            for (n, (name, at)) in [("cabinet", CGPoint(x: right - 559, y: 150)), ("mic 1", strip(0, 33, 165)), ("mic 2", strip(1, 33, 165)), ("room mic", strip(2, 33, 165))].enumerated() {
+                await click(at.x, at.y, 20 + 2 * n); let shown = card()
+                if let c = shown?.contentView, let rep = c.bitmapImageRepForCachingDisplay(in: c.bounds) { c.cacheDisplay(in: c.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/about-\(name).png")) }
+                if n == 1 { picture("about-window") }
+                await click(at.x, at.y, 21 + 2 * n); try? await Task.sleep(for: .milliseconds(400))
+                print("key about \(name): \(shown != nil && card() == nil ? "right" : "WRONG (shown \(shown != nil), hidden \(card() == nil))")")
+            }
         }
         func level(_ out: String) -> Double { model.controls[out + "gain"]?.normalized ?? -1 }
         func drag(_ x: CGFloat, _ y: CGFloat) async {
