@@ -221,8 +221,7 @@ struct Info<Label: View>: View {
             .buttonStyle(.plain).accessibilityLabel(name).help("\(note.about). Universal Audio’s name: \(note.original)")
             .popover(isPresented: $shown.on, arrowEdge: edge) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("UNIVERSAL AUDIO’S NAME").font(Theme.label(10)).tracking(1.2).foregroundStyle(Theme.dim)
-                    Text(note.original).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(Theme.amber).textSelection(.enabled)
+                    Text(note.original).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.amber).textSelection(.enabled)
                     Text(note.about).font(.system(size: 12)).foregroundStyle(Theme.cream).fixedSize(horizontal: false, vertical: true)
                     Text(note.sound).font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                 }.frame(width: 250, alignment: .leading).padding(14)

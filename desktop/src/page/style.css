@@ -69,8 +69,7 @@ canvas { pointer-events: none }
 .info:has(+ :popover-open), .portrait:has(+ :popover-open) .info-mark { color: var(--amber) }
 .note { position: fixed; inset: auto; top: anchor(bottom); left: anchor(center); translate: -50% 4px; width: 278px; padding: 14px; border: 0; border-radius: 9px; background: #2a2623; color: var(--cream); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 30px rgb(0 0 0 / 0.6); font-size: 12px; white-space: normal }
 .note.above { top: auto; bottom: anchor(top); left: anchor(left); translate: 0 -4px }
-.note h3 { font: 700 10px var(--round); letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim) }
-.note b { display: block; margin: 4px 0; font: 800 17px/1.25 var(--round); color: var(--amber); user-select: text; cursor: text }
+.note b { display: block; margin: 4px 0; font: 800 17px/1.25 'Inter Variable', sans-serif; color: var(--amber); user-select: text; cursor: text }
 .note .sound { margin-top: 8px; color: var(--dim) }
 .logo { mask: url(art/gear/logo.png) center / contain no-repeat }
 .knob { display: flex; flex-direction: column; align-items: center; white-space: nowrap; line-height: 1.25 }

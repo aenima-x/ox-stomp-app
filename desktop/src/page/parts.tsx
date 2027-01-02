@@ -36,7 +36,7 @@ export const aboutLine = (n: Note) => `${n.about}. Universal Audio’s name: ${n
 export function Info({ id, name, note, look, above = false, children }: { id: string, name: string, note: Note, look: string, above?: boolean, children: ComponentChildren }) {
   return <>
     <button class={look} aria-label={name} title={aboutLine(note)} popovertarget={id} style={{ anchorName: `--${id}` }}>{children}</button>
-    <div id={id} class={`note${above ? ' above' : ''}`} popover="auto" style={{ positionAnchor: `--${id}` }}><h3>Universal Audio’s name</h3><b>{note.original}</b><p>{note.about}</p><p class="sound">{note.sound}</p></div>
+    <div id={id} class={`note${above ? ' above' : ''}`} popover="auto" style={{ positionAnchor: `--${id}` }}><b>{note.original}</b><p>{note.about}</p><p class="sound">{note.sound}</p></div>
   </>
 }
 
