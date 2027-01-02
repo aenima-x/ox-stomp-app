@@ -41,7 +41,7 @@ export function Info({ id, name, note, look, above = false, children }: { id: st
 }
 
 /** The pedal's logo in one colour. */
-export const Logo = ({ color, width }: { color: string, width: number }) => <div class="logo" style={{ width, height: width * 356 / 1030, background: color }} />
+export const Logo = ({ color, width }: { color: string, width: number }) => <div class="logo" style={{ width, height: width * 162 / 481, background: color }} />
 
 /** A row of keys, one lit, for choosing between a few. */
 export function KeyRow({ label, options, index, choose, width }: { label: string, options: string[], index: number, choose: (i: number) => void, width: number }) {
