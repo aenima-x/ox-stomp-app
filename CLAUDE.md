@@ -8,7 +8,7 @@ Unofficial native Mac app that controls a Universal Audio OX Stomp pedal over US
 
 ```bash
 swift build --disable-index-store          # debug build of everything
-./build.sh                                 # release build, signed bundle in "dist/OX Stomp.app"
+./build.sh                                 # release build for Apple silicon and Intel, signed bundle in "dist/OX Stomp.app"
 swift run oxcheck                          # offline checks, no pedal
 swift run oxcheck --meters                 # prints the compressor's meter for a minute; only reads unless --on
 swift run oxcheck --live                   # nudges a control on the pedal and restores it
@@ -33,6 +33,8 @@ Demo mode takes over a minute; `OX_PART=pictures`, `clicks` and `units` (EQ grap
 Others: `OX_VERSION` (pretends to be that version when looking for a newer one; also makes the demo and a debug binary ask GitHub), `OX_DEMO_USER` (demo with a user preset active), `OX_KEEP` (self-test leaves its preset behind), `OX_DEBUG` (protocol trace).
 
 `research/nodes.json` is git-ignored. Without it, demo mode has no data; generate it from a connected pedal with `cd research && python3 crawl.py .`
+
+The Mac app is one file for both processors, released as `OX-Stomp-<version>-mac-universal.zip`. The Intel half can be tried on Apple silicon with `arch -x86_64`.
 
 The version is set by hand in the Info.plist inside `build.sh` (both the short version and the build number), and in `desktop/package.json`. The three systems are released together, with the same number.
 

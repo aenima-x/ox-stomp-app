@@ -2,13 +2,19 @@
 # Builds dist/OX Stomp.app with the command line tools (Xcode not needed).
 set -e
 cd "${0:A:h}"
-swift build -c release --disable-index-store --product OxStomp
+# For Apple silicon and for Intel, each in its own folder, and then joined in one file.
+slices=()
+for arch in arm64 x86_64; do
+  flags=(-c release --disable-index-store --product OxStomp --triple "$arch-apple-macosx14.0" --scratch-path ".build/release-$arch")
+  swift build "${flags[@]}"
+  slices+=("$(swift build "${flags[@]}" --show-bin-path)/OxStomp")
+done
 final="dist/OX Stomp.app"
 # Assembled aside and swapped in at the end, so a running copy is not disturbed.
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 app="$work/OX Stomp.app"
 mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$(swift build -c release --show-bin-path)/OxStomp" "$app/Contents/MacOS/OxStomp"
+lipo -create "${slices[@]}" -output "$app/Contents/MacOS/OxStomp"
 cp art/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp -R art/images "$app/Contents/Resources/Art"
 cat > "$app/Contents/Info.plist" <<'P'

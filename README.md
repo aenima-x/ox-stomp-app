@@ -36,7 +36,7 @@ It doesn't update firmware, register the pedal, or manage preset folders.
 
 - An OX Stomp and a USB-C cable that carries data.
 - One of these:
-  - **Mac:** Apple silicon, macOS 14 or later. So far it has only been run on macOS 27.
+  - **Mac:** Apple silicon or Intel, macOS 14 or later. So far it has only been run on macOS 27, with Apple silicon.
   - **Windows:** 64-bit (x64). So far it has only been run on Windows 10.
   - **Linux:** 64-bit (x86_64). So far it has only been run on Linux Mint 27.
 
@@ -45,7 +45,7 @@ It doesn't update firmware, register the pedal, or manage preset folders.
 Everything is in the [latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest). The apps aren't signed,
 so macOS and Windows warn about them the first time.
 
-- **Mac** (`mac-arm64.zip`): unzip it and move the app to Applications. macOS blocks it the first time: try to open it
+- **Mac** (`mac-universal.zip`): unzip it and move the app to Applications. macOS blocks it the first time: try to open it
   once, then go to System Settings → Privacy & Security and choose Open Anyway.
 - **Windows** (`windows-setup.exe`): run it. If Windows says that it protected your PC, choose More info → Run anyway. It
   installs for your user only.
