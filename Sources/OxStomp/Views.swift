@@ -43,7 +43,7 @@ struct Waiting: View {
         VStack(spacing: 14) {
             Logo(color: Theme.cream, width: 220).padding(.bottom, 10)
             CabinetScene(cab: "2x12_ace_top", mics: []).frame(width: 440, height: 240)
-            Text(title).font(.system(size: 22, weight: .bold, design: .rounded))
+            Text(title).font(.system(size: 22, weight: .bold))
             Text(detail).foregroundStyle(Theme.dim).multilineTextAlignment(.center).frame(maxWidth: 420)
             if busy { ProgressView().controlSize(.small) }
         }

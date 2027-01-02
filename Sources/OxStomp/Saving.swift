@@ -81,7 +81,7 @@ struct PromptSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(Theme.cream).lineLimit(2)
+            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.cream).lineLimit(2)
             Text(detail).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             if named {
                 TextField("Name", text: $model.draftName).textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(Theme.cream).focused($typing).onSubmit(confirm)
