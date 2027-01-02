@@ -1,3 +1,5 @@
+<img src="docs/icon.png" alt="OX Stomp icon" width="128">
+
 # OX Stomp for Mac, Windows and Linux
 
 An unofficial app that controls a Universal Audio OX Stomp pedal over USB-C.
