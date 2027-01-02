@@ -129,7 +129,7 @@ struct Header: View {
             HStack(spacing: 18) {
                 if !model.showsPresets { PresetToggle(model: model).padding(.trailing, -8) }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(model.isNew ? model.imported : model.currentPresetName.isEmpty ? "No Preset" : model.currentPresetName).font(.system(size: 25, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(model.isNew ? model.imported : model.currentPresetName.isEmpty ? "No Preset" : model.currentPresetName).font(.system(size: 25, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
                     HStack(spacing: 6) { Lamp(on: true, size: 6); Text(model.isNew ? "Not saved yet" : model.imported.isEmpty ? "OX Stomp connected · firmware \(model.firmware)" : "“\(model.imported)” imported, not saved yet").font(.system(size: 11)).foregroundStyle(Theme.dim) }
                 }
                 Spacer(minLength: 0)
