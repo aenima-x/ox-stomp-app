@@ -5,6 +5,7 @@ import { amount, milliseconds } from '../app/controls.ts'
 import { freqAt, freqPosition, gainAt, gainPosition, graph, qAt, response, type Band } from '../app/eq.ts'
 import { readingAt, typed } from '../app/typed.ts'
 import { agrees, fileName, inOrder, longestFile, readFile, writeFile } from '../app/file.ts'
+import { isNewer, versionIn } from '../app/updates.ts'
 import { OxClient, persist } from '../kit/client.ts'
 import { FrameSplitter, decode, encode } from '../kit/cobs.ts'
 import { OxError } from '../kit/errors.ts'
@@ -264,7 +265,14 @@ function equalizer() {
   expect(near(graph.freq(graph.x(440, 800), 800), 440, 1e-9) && near(graph.gain(graph.y(-7, 200), 200), -7, 1e-9), 'the graph, there and back')
 }
 
-framing(); messages(); policy(); readings(); typedValues(); presetFiles(); equalizer()
+/** The same cases as Updates.selfCheck() in the Mac app. */
+function updates() {
+  for (const [a, b, newer] of [['1.3.1', '1.3.0', true], ['1.10.0', '1.9.9', true], ['2.0.0', '1.99.99', true], ['v1.4.0', '1.3.0', true], ['1.3.0', '1.3.0', false], ['1.2.9', '1.3.0', false], ['1.9.0', '1.10.0', false],
+    ['1.4', '1.3.0', false], ['1.4.0-beta', '1.3.0', false], ['1..4', '1.3.0', false], ['', '1.3.0', false]] as const) same(isNewer(a, b), newer, `“${a}” over ${b}`)
+  for (const [text, version] of [['{"tag_name":"v1.4.0","html_url":"https://example.com"}', '1.4.0'], ['{"tag_name":"solo"}', undefined], ['{"tag_name":4}', undefined], ['{"message":"Not Found"}', undefined], ['[]', undefined], ['null', undefined], ['<html>', undefined]] as const) same(versionIn(text), version, `GitHub's answer ${text}`)
+}
+
+updates(); framing(); messages(); policy(); readings(); typedValues(); presetFiles(); equalizer()
 await Promise.all([retries(), conversation(), presetWrites(), faults(), silence(), lostPost(), noHandshake(), notifications()])
 console.log(bad.length ? `offline FAILED (${bad.length} of ${count}):\n  ${bad.join('\n  ')}` : `offline: OK (${count} checks)`)
 process.exit(bad.length ? 1 : 0)

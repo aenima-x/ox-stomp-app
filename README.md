@@ -22,6 +22,7 @@ update. The app changes settings and presets on your pedal: **use it at your own
 - Exports the sound you have to a file, and imports the ones other people send you.
 - Assigns presets to the six positions of the RIG knob and to rigs A to D.
 - Sets the footswitch mode.
+- Tells you when there is a new version, and opens its download page.
 
 It doesn't update firmware, register the pedal, or manage preset folders.
 
@@ -79,6 +80,9 @@ npm run package   # the installers, in desktop/dist
   you quit. If the app is closed by force, the others stay muted.
 - **Compressor:** the pedal has no on/off control for it. The app uses its meter switch, which turns it off in the OFF
   position.
+- **New versions:** when it opens, and at most once a day, the app asks GitHub for the number of the latest release. It sends
+  nothing about you or your pedal, and it's the only thing it uses the internet for. To turn it off, use Check for Updates
+  Automatically, in the app's menu on a Mac or in the ••• menu on Windows and Linux. It doesn't install anything by itself.
 - **RIG knob:** assigning a preset to the position in use loads it at once. Rigs A to D change on the next press.
 - **EQ curve:** it's calculated from the values shown. It isn't a measurement.
 - **Errors:** the pedal sometimes answers `device.database_error`. The app tries again where that is safe. Every warning

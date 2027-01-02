@@ -1,5 +1,6 @@
 import type { Control } from '../app/controls.ts'
 import type { State } from '../app/model.ts'
+import type { UpdateState } from '../app/updates.ts'
 import type { OpenMenu, Prompt } from './saving.tsx'
 import { patched, type Action, type Bridge } from '../bridge.ts'
 
@@ -21,9 +22,13 @@ interface Look { tab: Tab, eqTarget: EQTarget, search: string, showsPresets: boo
 export let pedal: State | undefined
 export let look: Look = { tab: 'cab', eqTarget: 'master', search: '', showsPresets: localStorage.getItem('showsPresets') !== 'no' }
 
+/** About newer versions of this app. */
+export let updates: UpdateState = { current: '', automatic: true }
+
 let changed = () => {}
 export function start(draw: () => void) {
   changed = draw
+  window.ox.listenUpdates(s => { updates = s; changed() })
   window.ox.listen(p => { 
     pedal = patched(pedal, p)
     if (pedal.status !== 'connected') look = { ...look, prompt: undefined, menu: undefined } // the question may no longer make sense

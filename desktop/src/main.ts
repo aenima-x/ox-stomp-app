@@ -4,6 +4,8 @@ import { extname, join, normalize, sep } from 'node:path'
 import { Model, type State } from './app/model.ts'
 import { difference, isAllowed } from './bridge.ts'
 import { presetFile } from './files.ts'
+import { updateActions } from './app/updates.ts'
+import { Updates } from './updates.ts'
 import { RecordedPedal } from './check/recorded.ts'
 import { checkPage } from './check/ui.ts'
 import { NodePort, findPort } from './kit/serial.ts'
@@ -57,12 +59,19 @@ function connectPage() {
 
 ipcMain.on('file', (e, what: unknown) => { if (window && e.senderFrame?.url.startsWith(home) && (what === 'import' || what === 'export')) void presetFile(what, window, model) })
 
+const updates = new Updates(!!demo)
+let told: WebContents | undefined
+updates.onUpdate = () => { if (told && !told.isDestroyed()) told.send('updates', updates.state) }
+ipcMain.on('listen-updates', e => { told = e.sender; updates.onUpdate() })
+ipcMain.on('update', (e, what: unknown) => { const action = updateActions.find(a => a === what); if (window && action && e.senderFrame?.url.startsWith(home)) updates.act(action, window) })
+
 async function start() {
   session.defaultSession.setPermissionRequestHandler((_, __, answer) => answer(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
   protocol.handle('ox', serve)
   connectPage()
   void model.run()
+  void updates.start()
 
   const room = screen.getPrimaryDisplay().workAreaSize
   window = new BrowserWindow({
@@ -77,7 +86,7 @@ async function start() {
   if (snapshots) window.webContents.on('console-message', e => { if (e.level !== 'info') console.log(`page: ${e.message}`) })
   else window.once('ready-to-show', () => window?.show())
   await window.loadURL(home + 'index.html')
-  if (snapshots) { const ok = await checkPage(window, model, snapshots, demo ? process.env.OX_PART : undefined); await model.stop(); app.exit(ok ? 0 : 1) }
+  if (snapshots) { const ok = await checkPage(window, model, updates, snapshots, demo ? process.env.OX_PART : undefined); await model.stop(); app.exit(ok ? 0 : 1) }
 }
 
 if (!demo && !app.requestSingleInstanceLock()) app.quit()

@@ -9,10 +9,11 @@ import { readingAt, scaleKey } from '../app/typed.ts'
 import { compressorSwitch, panA, panB, sleep, timeA, timeB, type Model } from '../app/model.ts'
 import { agrees } from '../app/file.ts'
 import { newSound } from '../app/new.ts'
+import type { Updates } from '../updates.ts'
 import { cabs, micNotes, roomNotes } from '../page/gear.ts'
 
 /** Uses the page as a person would, with mouse events, and compares with the model. Controls are found by their accessible name. */
-export async function checkPage(window: BrowserWindow, model: Model, folder: string, part?: string): Promise<boolean> {
+export async function checkPage(window: BrowserWindow, model: Model, updates: Updates, folder: string, part?: string): Promise<boolean> {
   const web = window.webContents, s = () => model.state, at = (key: string) => s().controls[key]?.normalized ?? -1
   let ok = true
   const parts: Record<string, () => Promise<void>> = { console: console_, eq: equalizer, rack, presets, assign, sizes }
@@ -58,6 +59,14 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
 
   async function console_() {
   await picture('cab')
+
+  // The notice of a new version: its cross hides it, and turning the check off too. Nothing is asked to GitHub here.
+  const notice = () => run<string | null>(`document.querySelector('.update')?.textContent.trim() ?? null`), before = await notice()
+  updates.offer('99.10.0'); await sleep(100); const offered = await notice(); await picture('update'); await click('Dismiss the update'); const hidden = await notice(); updates.offer('99.10.0'); await sleep(100)
+  check(`a new version is announced, until it’s dismissed: ${offered}`, before === null && offered === 'Version 99.10.0 available' && hidden === null && await notice() === null)
+  const choose = (title: string) => run(`[...document.querySelectorAll('.menu button')].find(e => e.textContent.endsWith(${JSON.stringify(title)})).click()`)
+  updates.offer('99.11.0'); await click('Preset actions'); await choose('Check for Updates Automatically'); await sleep(150); const off = !updates.state.automatic && await notice() === null
+  await click('Preset actions'); await choose('Check for Updates Automatically'); await sleep(150); check('the check for updates turns off and on', off && updates.state.automatic)
 
   const cab = s().cab, mics = s().mics
   await click('Next cabinet'); check('next cabinet', s().cab === (cab + 1) % 22)
@@ -293,7 +302,7 @@ export async function checkPage(window: BrowserWindow, model: Model, folder: str
     const neutral = newSound(s().controls), header = () => run<string>(`document.querySelector('.title').innerText.replace(/\\s+/g, ' ')`), texts = () => run<string>(`[...document.querySelectorAll('.save-bar .save')].map(b => b.textContent).join()`)
     check(`new preset, ${Object.keys(neutral).length} values`, Object.keys(neutral).length === 260 && Object.keys(neutral).every(k => agrees(s().controls[k]!, neutral[k]!)) && s().cab === cab && s().isNew && s().edited && !s().notice)
     check('the header says so', await header() === 'New Preset Not saved yet' && !/^Save,/.test(await texts())); await picture('new')
-    await click('Preset actions'); check('its menu has nothing about the last preset', await run<boolean>(`document.querySelectorAll('.menu button').length === 3`)); await key('Escape')
+    await click('Preset actions'); check('its menu has nothing about the last preset', await run<boolean>(`document.querySelectorAll('.menu button').length === 5`)); await key('Escape')
     await key('S', [command]); check('saving it asks for a name', await question() === 'Save as New Preset' && await run<string>(`document.querySelector('dialog input').value`) === freeName(s().banks, 'New Preset')); await key('Escape')
     await key('N', [command]); check('the shortcut of New Preset', await question() === 'Start a new preset?'); await key('Return'); check('Return alone doesn’t start it', await question() === null && s().isNew)
     rmSync(folder, { recursive: true })

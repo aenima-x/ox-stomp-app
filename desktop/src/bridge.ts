@@ -1,6 +1,7 @@
 // What the page and the main process say to each other. The page can ask for these actions and nothing else.
 import type { Control } from './app/controls.ts'
 import type { State } from './app/model.ts'
+import type { UpdateAction, UpdateState } from './app/updates.ts'
 
 type Kind = 'keys' | 'number' | 'text' | 'flag'
 /** The model's methods the page may call, and what each one takes. */
@@ -41,6 +42,9 @@ export interface Bridge {
   file(what: 'import' | 'export'): void
   /** Starts the patches; the first one is complete. */
   listen(heard: (p: Patch) => void): void
+  /** About newer versions of the app: looks for one and answers with a dialog, opens the download page, hides the notice, or turns the daily check on or off. */
+  update(what: UpdateAction): void
+  listenUpdates(heard: (s: UpdateState) => void): void
   /** Makes everything smaller where the window is too small for it. */
   zoom(factor: number): void
 }

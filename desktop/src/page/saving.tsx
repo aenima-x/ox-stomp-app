@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { activePreset, activeUserPreset, assignLosesEdits, freeName, nameProblem, type Preset } from '../app/controls.ts'
 import { Lamp } from './parts.tsx'
-import { call, look, pedal, show } from './store.ts'
+import { call, look, pedal, show, updates } from './store.ts'
 
 /** The question asked before anything is written. */
 export type Prompt = { kind: 'saveAs' } | { kind: 'rename' | 'replace' | 'delete', preset: Preset } | { kind: 'assign', preset: Preset, position: number } | { kind: 'mode', mode: number, title: string } | { kind: 'import' | 'new' }
@@ -87,6 +87,11 @@ export function PresetMenu({ menu: { preset, x, y, left, files } }: { menu: Open
         <button role="menuitem" onClick={() => ask({ kind: 'rename', preset })}><i />Rename…</button>
         <button role="menuitem" class="danger" disabled={onKnob} onClick={() => ask({ kind: 'delete', preset })}><i />Delete…</button>
         {onKnob && <p>On the RIG knob, so it can't be deleted</p>}
+      </>}
+      {files && <>
+        <hr />
+        <button role="menuitem" onClick={() => { close(); window.ox.update('ask') }}><i />Check for Updates…</button>
+        <button role="menuitemcheckbox" aria-checked={updates.automatic} onClick={() => { close(); window.ox.update(updates.automatic ? 'off' : 'on') }}><i>{updates.automatic && '✓'}</i>Check for Updates Automatically</button>
       </>}
     </div>
   </div>

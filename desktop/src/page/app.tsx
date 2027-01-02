@@ -16,7 +16,7 @@ import { Lamp, Logo } from './parts.tsx'
 import { PresetList, PresetToggle } from './presets.tsx'
 import { CompPage, DelayPage, ReverbPage } from './rack.tsx'
 import { PresetMenu, PromptSheet, SaveBar } from './saving.tsx'
-import { call, look, pedal, show, start, tabs, type Tab } from './store.ts'
+import { call, look, pedal, show, start, tabs, updates, type Tab } from './store.ts'
 
 /** What the interface needs, with and without the presets. In a smaller window everything is made smaller. */
 const needed = { width: 1100, narrow: 864, height: 806 }
@@ -24,6 +24,20 @@ let zoom = 1
 function fit() {
   const width = innerWidth * zoom, height = innerHeight * zoom, next = Math.min(1, width / (look.showsPresets ? needed.width : needed.narrow), height / needed.height)
   if (Math.abs(next - zoom) > 0.002) { zoom = next; window.ox.zoom(next) }
+}
+
+/** Small, so that the pages keep their room. */
+function UpdateNotice() {
+  const { available, current } = updates
+  return available ? <div class="update" role="status">
+    <button title={`Open the download page. You have ${current}`} onClick={() => window.ox.update('open')}>
+      <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="currentColor" /><path d="M8 4v7M5 8.3 8 11.3l3-3" fill="none" stroke="#161311" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      Version {available} available
+    </button>
+    <button class="close" aria-label="Dismiss the update" title="Hide until there is another version" onClick={() => window.ox.update('dismiss')}>
+      <svg width="8" height="8" viewBox="0 0 8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6M7 1 1 7" /></svg>
+    </button>
+  </div> : null
 }
 
 function Header() {
@@ -35,6 +49,7 @@ function Header() {
         <h1>{p.isNew ? p.imported : p.currentPresetName || 'No Preset'}</h1>
         <p><Lamp on size={6} /> {p.isNew ? 'Not saved yet' : p.imported ? `“${p.imported}” imported, not saved yet` : `OX Stomp connected · firmware ${p.firmware}`}</p>
       </div>
+      <UpdateNotice />
       <SaveBar />
     </div>
     {p.notice && <div class="notice" role="alert"><span>{p.notice}</span><button onClick={() => call('dismissNotice')}>Dismiss</button></div>}
@@ -61,6 +76,7 @@ function Waiting({ title, detail, busy }: { title: string, detail: string, busy:
     <Logo color="var(--cream)" width={220} />
     <div class="waiting-scene"><CabinetScene cab="2x12_ace_top" /></div>
     <h1>{title}</h1><p>{detail}</p>{busy && <i class="spinner" />}
+    <UpdateNotice />
   </div>
 }
 

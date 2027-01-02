@@ -5,6 +5,7 @@ import SwiftUI
 struct OxStompApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
     @StateObject private var model = OxModel()
+    @StateObject private var updates = Updates.shared
     private var ready: Bool { model.status == .connected && !model.saving && model.prompt == nil }
     var body: some Scene {
         Window("OX Stomp", id: "main") {
@@ -13,6 +14,10 @@ struct OxStompApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 830)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.ask() }
+                Toggle("Check for Updates Automatically", isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) }))
+            }
             CommandGroup(replacing: .sidebar) {
                 Button(model.showsPresets ? "Hide Presets" : "Show Presets") { PresetToggle.toggle(model) }.keyboardShortcut("s", modifiers: [.control, .command])
             }
@@ -35,7 +40,7 @@ struct OxStompApp: App {
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         setbuf(stdout, nil)
-        NSApp.setActivationPolicy(.regular); NSApp.activate() }
+        NSApp.setActivationPolicy(.regular); NSApp.activate(); Updates.shared.start() }
     weak var model: OxModel?
     private var leaving = false
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
@@ -167,6 +172,11 @@ extension Delegate {
                 await click(at.x, at.y, 21 + 2 * n); try? await Task.sleep(for: .milliseconds(400))
                 print("key about \(name): \(shown != nil && card() == nil ? "right" : "WRONG (shown \(shown != nil), hidden \(card() == nil))")")
             }
+        }
+        if part != "units" { // the notice of a new version: its cross hides it
+            let wrong = Updates.selfCheck(); Updates.shared.pretend("99.10.0"); try? await Task.sleep(for: .milliseconds(200)); picture("update")
+            let shown = Updates.shared.available; await click(right - 152, 48, 29); picture("update-dismissed")
+            print("key update: \(shown ?? "-") -> \(Updates.shared.available ?? "-"); \(wrong.isEmpty && shown == "99.10.0" && Updates.shared.available == nil ? "right" : "WRONG \(wrong)")")
         }
         func level(_ out: String) -> Double { model.controls[out + "gain"]?.normalized ?? -1 }
         func drag(_ x: CGFloat, _ y: CGFloat) async {

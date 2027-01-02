@@ -48,6 +48,7 @@ struct Waiting: View {
             if busy { ProgressView().controlSize(.small) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) { UpdateNotice().padding(.bottom, 24) }
     }
 }
 
@@ -132,6 +133,7 @@ struct Header: View {
                     HStack(spacing: 6) { Lamp(on: true, size: 6); Text(model.isNew ? "Not saved yet" : model.imported.isEmpty ? "OX Stomp connected · firmware \(model.firmware)" : "“\(model.imported)” imported, not saved yet").font(.system(size: 11)).foregroundStyle(Theme.dim) }
                 }
                 Spacer(minLength: 0)
+                UpdateNotice().padding(.trailing, -8)
                 SaveBar(model: model)
             }
             .padding(.horizontal, 20).padding(.top, 25).padding(.bottom, 3)
