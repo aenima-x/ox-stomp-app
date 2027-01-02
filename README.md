@@ -45,7 +45,8 @@ It doesn't update firmware, register the pedal, or manage preset folders.
 Everything is in the [latest release](https://github.com/aenima-x/ox-stomp-app/releases/latest). The apps aren't signed,
 so macOS and Windows warn about them the first time.
 
-- **Mac** (`mac-universal.zip`): unzip it and move the app to Applications. macOS blocks it the first time: try to open it
+- **Mac** (`mac-arm64.zip` for Apple silicon, `mac-intel.zip` for Intel; the Apple menu → About This Mac says which one
+  yours is): unzip it and move the app to Applications. macOS blocks it the first time: try to open it
   once, then go to System Settings → Privacy & Security and choose Open Anyway.
 - **Windows** (`windows-setup.exe`): run it. If Windows says that it protected your PC, choose More info → Run anyway. It
   installs for your user only.
